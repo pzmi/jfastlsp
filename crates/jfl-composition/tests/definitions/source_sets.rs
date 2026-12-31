@@ -232,6 +232,8 @@ fn view_models(builds: &[Build]) -> ViewModels {
 /// The JAR of the class paths here, and another version of it in the cache.
 const ON_THE_PATH: &str = "lib.jar";
 const CACHED: &str = "2/lib.jar";
+/// A JAR that a source set of another module writes its classes into.
+const OF_A_MODULE: &str = "k.jar";
 
 const fn class(entry: &'static str, name: &'static str) -> ClassFile {
     ClassFile {
@@ -247,16 +249,21 @@ const fn class(entry: &'static str, name: &'static str) -> ClassFile {
 /// JARs of the cache, each by its path and its bytes.
 type Jars<'a> = &'a [(&'a str, &'a [u8])];
 
-/// What a cache says that has these JARs, to views with the packages `p`, `q`, `org.slf4j` and `org.other` whose builds name the first.
+/// What a cache says that has these JARs, to views with the packages `p`, `q`, `org.slf4j` and `org.other` whose builds name the first
+/// and [`OF_A_MODULE`].
 fn holding(jars: Jars<'_>) -> QueryCache {
     let files = MemoryLibraryFiles::default();
     for (path, jar) in jars {
         files.write(&uri("/cache"), path, jar);
     }
     let mut reader = LibraryReader::new(files, TextIndexer, vec![uri("/cache")]);
+    let given = jars.iter().map(|(path, _)| *path);
+    let named = given
+        .filter(|path| *path == OF_A_MODULE)
+        .chain([ON_THE_PATH]);
     let wanted = Wanted {
         packages: ["p", "q", "org/slf4j", "org/other"].map(Box::from).into(),
-        jars: [uri("/cache/lib.jar")].into(),
+        jars: named.map(|jar| uri(&format!("/cache/{jar}"))).collect(),
         ..Wanted::default()
     };
     let names = block_on(reader.read(&InlinePool, wanted)).unwrap();
@@ -319,6 +326,17 @@ fn should_know_a_test_s_name_by_the_build_only_when_its_source_set_bears_the_lay
             "a source by itself beside the tests' directory",
             with(|build| build.more = |m| m.compiles[1].stray = Box::new([place("gen/p/T.java")])),
             Known::Likely,
+        ),
+        (
+            "one task for main's sources and the tests",
+            with(|build| {
+                build.more = |m| {
+                    let mut both = m.compiles[0].clone();
+                    both.roots = ["m/src/main/java", "m/src/test/java"].map(place).into();
+                    m.compiles = Box::new([both]);
+                };
+            }),
+            Known::Proved,
         ),
         (
             "a library before main",
@@ -831,6 +849,44 @@ fn should_leave_a_test_s_name_likely_when_a_jar_has_the_class_or_was_not_read() 
             // then
             assert_eq!(known(&answer), want, "{what} `{import}`: {answer:?}");
         }
+    }
+}
+
+#[test]
+fn should_leave_a_test_s_name_likely_when_a_source_set_s_output_is_a_jar_that_has_the_class_or_was_not_read()
+ {
+    // given: such a JAR behind main's output on the test's class path, which `javac` would ask first
+    let texts = [
+        text(&[class("lib/Out.class", "lib/Out")]),
+        text(&[class("p/T.class", "p/T")]),
+    ];
+    let [none, has] = texts.each_ref().map(String::as_bytes);
+    let cases: [(&str, Option<&[u8]>, Known); 4] = [
+        ("it has other classes", Some(none), Known::Proved),
+        ("it has the class", Some(has), Known::Likely),
+        ("it is no JAR", Some(b"none"), Known::Likely),
+        ("it is not there", None, Known::Likely),
+    ];
+    for (what, jar, want) in cases {
+        let mut build = Build::of(&[":m:main", ":k:main", "lib"]);
+        build.more = |m| {
+            m.entries[1].place = place("/cache/k.jar");
+            m.entries[1].jar = Some(JAR);
+            m.entries[1].absent = false;
+        };
+        let mut world = world(&[(MAIN_FILE, T), (TEST_FILE, TEST)]);
+        let used = last(&world, TEST_FILE, " T t").saturating_sub(2);
+        world.source_sets = sets(&[build]);
+        let jars: Vec<_> = [(ON_THE_PATH, none)]
+            .into_iter()
+            .chain(jar.map(|jar| (OF_A_MODULE, jar)))
+            .collect();
+
+        // when
+        let answer = world.def(TEST_FILE, used, &holding(&jars));
+
+        // then
+        assert_eq!(known(&answer), want, "{what}: {answer:?}");
     }
 }
 

@@ -512,6 +512,36 @@ mod tests {
     }
 
     #[test]
+    fn should_not_hold_when_a_source_outside_the_build_has_the_same_path_there_as_main_s_file() {
+        // given: main's file right below the build's root, and another task's source directory outside
+        let mut world = tested_with(|model| {
+            let mut compiles = core::mem::take(&mut model.compiles).into_vec();
+            compiles[0].roots = Box::default();
+            compiles[0].stray = Box::new([Place::Inside(path("p/T.java"))]);
+            let mut other = compiles[0].clone();
+            (other.task, other.stray) = (":other:compileJava".into(), Box::default());
+            other.roots = Box::new([Place::Outside(uri("/other"))]);
+            compiles.push(other);
+            model.compiles = compiles.into();
+        });
+        world.write("/r", "p/T.java", "package p; class T {}");
+        let (models, _) = world.run(&["/r"]);
+        let sets = SourceSets::of(&models[&uri("/r")]).unwrap();
+        let main = path("p/T.java");
+        let borne = sets.compiled_against(&path(TEST), &main, "p/T", |_| true, |_| None);
+        let held = block_on(sets.are_as_they_were(&world.source));
+
+        // when: a file of the same path comes there
+        let there = (Content::Digest(digest("o")), "package p; class T {}".into());
+        let other = uri("/other/p/T.java");
+        world.source.models.set_file(other, Some(there));
+        let after = block_on(sets.are_as_they_were(&world.source));
+
+        // then: main's own file is no other class, and that one is
+        assert_eq!((borne, held, after), (Borne::Yes(21), true, false));
+    }
+
+    #[test]
     fn should_not_hold_when_a_directory_of_the_class_path_is_a_file_or_a_link_by_now() {
         // given: another module's output behind main's, which was not there when the build was run
         for place in [
