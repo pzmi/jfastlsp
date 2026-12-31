@@ -533,7 +533,7 @@ foundation piece by piece (ADR 0035).
 - **Impact:** none (tooling); the gate reads no implicit tool configuration.
 
 #### FND-06: Coverage, changed lines, mutation in the diff
-- **Depends on:** FND-05. **Model:** standard. **Size:** M. **Parallel with:** EVAL-03, EVAL-10, BENCH-03.
+- **Depends on:** FND-05. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** EVAL-03, EVAL-10, BENCH-03.
 - **Cites:** ver §2, §9; fnd §8, §9; ADR 0030.
 - cargo-llvm-cov and diff-cover pinned by mise. Recipes: `coverage`
   (`cargo llvm-cov nextest` with LCOV and JSON output; `scripts/coverage-floors.sh`, about 100
@@ -1249,7 +1249,7 @@ and Quint, and the others the gate uses today until a card decides. Tool version
 - **Impact:** none (tooling).
 
 #### XT-03: Security and workflow stages into xtask
-- **Depends on:** XT-02. **Model:** standard. **Size:** M. **Parallel with:** the EVAL lane.
+- **Depends on:** XT-02. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** the EVAL lane.
 - **Cites:** fnd §7.3, §7.4; ADR 0004, ADR 0035; mayfly `tools/xtask` (`security`, `action_pins`).
 - `secrets`, the generated `.gitleaks.toml` check and `workflows` become xtask stages and
   subcommands that run gitleaks, actionlint, shellcheck, zizmor and pinact;
@@ -1273,7 +1273,7 @@ and Quint, and the others the gate uses today until a card decides. Tool version
 - **Impact:** none (tooling).
 
 #### XT-04: Clippy lists, ADR index and DCO into xtask
-- **Depends on:** XT-03. **Model:** standard. **Size:** S. **Parallel with:** the EVAL lane.
+- **Depends on:** XT-03. **Model:** standard. **Size:** S. **Review:** C. **Parallel with:** the EVAL lane.
 - **Cites:** fnd §2.4, §10.3; ADR 0001, ADR 0035; mayfly `tools/xtask` (`adr`).
 - `cargo xtask clippy-lists`, `adr new <title>`, `adr index [sort]` and `dco <range>` replace
   `scripts/clippy-lists.sh`, `adrs`, `scripts/adr-index.sh` and `scripts/dco-check.sh`; the `docs`
@@ -1290,7 +1290,7 @@ and Quint, and the others the gate uses today until a card decides. Tool version
 - **Impact:** none (tooling).
 
 #### XT-05: `cargo xtask land` replaces `scripts/land.sh`
-- **Depends on:** XT-04. **Model:** deep. **Size:** M. **Parallel with:** the EVAL lane.
+- **Depends on:** XT-04. **Model:** deep. **Size:** M. **Review:** C. **Parallel with:** the EVAL lane.
 - **Cites:** fnd §10.2; ADR 0002, ADR 0018 (amended 2026-11-17), ADR 0035; mayfly `tools/xtask` (`land`).
 - `cargo xtask land <sha>… [--no-push]` does what `land.sh` does today: refuse a dirty checkout,
   fetch, a worktree at `origin/main`, cherry-pick, sign-off and signature checks, resolve only
@@ -1303,7 +1303,7 @@ and Quint, and the others the gate uses today until a card decides. Tool version
 - **Impact:** none (tooling).
 
 #### XT-06: The architecture checks move into `cargo xtask architecture`
-- **Depends on:** XT-05. **Model:** deep. **Size:** M. **Parallel with:** the EVAL lane.
+- **Depends on:** XT-05. **Model:** deep. **Size:** M. **Review:** C. **Parallel with:** the EVAL lane.
 - **Cites:** fnd §3.1–§3.6; ADR 0010, ADR 0035; mayfly `tools/xtask` (the architecture checker's policy, inventory, graph and external layers).
 - `jfl-architecture`'s rules, its negative fixture workspaces, its meta-test (every rule of fnd
   §3.3 has a negative case), the clippy-list model, the source scan and lexer, the lockstep and
@@ -1315,7 +1315,7 @@ and Quint, and the others the gate uses today until a card decides. Tool version
 - **Impact:** none (tooling).
 
 #### XT-07: Bench and fetch scripts into xtask
-- **Depends on:** XT-06. **Model:** standard. **Size:** S. **Parallel with:** the EVAL lane.
+- **Depends on:** XT-06. **Model:** standard. **Size:** S. **Review:** C. **Parallel with:** the EVAL lane.
 - **Cites:** fnd §9; ADR 0031, ADR 0035.
 - `scripts/bench-corpus.sh` and `scripts/jdtls-fetch.sh` (the bench's jdtls arm's pinned fetch)
   become `cargo xtask bench-corpus` and `cargo xtask jdtls-fetch`; hyperfine stays the timing tool `jfl-bench` drives.
@@ -1325,7 +1325,7 @@ and Quint, and the others the gate uses today until a card decides. Tool version
 - **Impact:** none (tooling).
 
 #### XT-08: Remove just and mise
-- **Depends on:** XT-07. **Model:** standard. **Size:** M. **Parallel with:** the EVAL lane.
+- **Depends on:** XT-07. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** the EVAL lane.
 - **Cites:** fnd §7.2, §8, §9; ADR 0018, ADR 0035; [`required-checks.md`](required-checks.md).
 - The `cargo xtask` alias deferred from XT-01: alias deferred: needs the G2 rule to admit one
   pinned shape, landed by hand per sdlc step 5 (one `.cargo/config.toml` holding exactly
@@ -1491,7 +1491,7 @@ dispatch jobs or `(owner)` items.
 - **Impact:** CI topology.
 
 #### BENCH-05: Real-corpus golden cases
-- **Depends on:** BENCH-04, EVAL-08. **Model:** deep. **Size:** M. **Parallel with:** EVAL-10.
+- **Depends on:** BENCH-04, EVAL-08. **Model:** deep. **Size:** M. **Review:** C. **Parallel with:** EVAL-10.
 - **Cites:** plan §5.6, §8; ver §4, §7.1; ADR 0004, ADR 0031.
 - `fixtures/corpus/<repository>/`: expectation files only (repository, commit, file, position,
   construct, expected symbol or `possible` reason), picked by construct with ast-grep (pinned by
@@ -1528,7 +1528,7 @@ dispatch jobs or `(owner)` items.
 - **Impact:** none (tooling and docs). `tools/jfl-bench` takes the size name as it takes the others.
 
 #### BENCH-07: Creep fails against values recorded at each ⛳
-- **Depends on:** BENCH-04, LSP-06. The values are recorded first at the M1 checkpoint. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Depends on:** BENCH-04, LSP-06. The values are recorded first at the M1 checkpoint. **Model:** standard. **Size:** S. **Review:** C. **Parallel with:** any.
 - **Cites:** plan §1.7; fnd §7; `doc/sdlc.md` §6; `doc/bench/README.md`, "What gates"; ADR 0031; LSP-06's card.
 - **Why:** `bench-gate` compares with the last five stored runs, so steps within 10 % each can add up. Decided on LSP-06's
   card (orchestrator, 2026-12-22): a fixed point, moved at each checkpoint, bounds the sum to 10 % between two.
@@ -1845,7 +1845,7 @@ before LSP-04.
 - **Impact:** none (model).
 
 #### FORMAL-06: `apalache (views)` well inside its job's 60 minutes again
-- **Depends on:** FORMAL-05. **Model:** standard. **Size:** S. **Parallel with:** any that changes no model. After PROJ-02's 1d, and before the next transition of `views.qnt`.
+- **Depends on:** FORMAL-05. **Model:** standard. **Size:** S. **Review:** C. **Parallel with:** any that changes no model. After PROJ-02's 1d, and before the next transition of `views.qnt`.
 - **Cites:** ver §6.3, §12; `doc/formal-models.md` (`views`, Budget); ADR 0007.
 - **Why:** the job took 3,054 s of its 3,600 in the weekly run of 2026-12-29 (run 52525869944), and 2,624 s a week before. `formal.yml` and ver §12 say that a part past about 45 minutes is
   split. Past 60 the job is stopped, and then nothing checks the model.
@@ -1933,7 +1933,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none (tooling; for testing and comparison only, never a shipped product: ADR 0028, amended 2026-11-17).
 
 #### EVAL-02: E0 task set from the target repository's history
-- **Depends on:** DEC-01, EVAL-01. **Model:** standard. **Size:** M. **Parallel with:** FND-05.
+- **Depends on:** DEC-01, EVAL-01. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** FND-05.
 - **Cites:** plan §9.2 (E0); ver §11; ADR 0004, ADR 0032 (amended 2026-11-17).
 - Select 15 to 20 tasks from the target's history (bug fixes, signature changes, cross-module
   features, one rename), each with its starting commit, prompt, test command and known-good diff,
@@ -1952,7 +1952,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none.
 
 #### EVAL-03: E0 arms, Harbor images and runbook
-- **Depends on:** EVAL-01, EVAL-11. **Model:** standard. **Size:** M. **Parallel with:** FND-06.
+- **Depends on:** EVAL-01, EVAL-11. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** FND-06.
 - **Cites:** plan §1.3, §9.2 (E0), §2.6; ver §11; ADR 0028, ADR 0029.
 - The four arms as EVAL-01 arm files with their Harbor images: grep only (no language-server
   plugin); the stock `jdtls-lsp` plugin (the kill-criterion baseline; the proxy arm went with
@@ -1967,7 +1967,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none.
 
 #### EVAL-12: E0 control set from Multi-SWE-bench Java
-- **Depends on:** EVAL-01. **Model:** standard. **Size:** S. **Parallel with:** FORMAL-01.
+- **Depends on:** EVAL-01. **Model:** standard. **Size:** S. **Review:** C. **Parallel with:** FORMAL-01.
 - **Cites:** plan §9.2 (E0); ver §11; ADR 0029.
 - Pick 10 to 20 Gradle instances from Multi-SWE-bench's Java set (record the dataset version),
   mixed by category (bug fix, signature change, feature), convert them to the EVAL-01 task format,
@@ -2022,7 +2022,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none.
 
 #### EVAL-05: E1 in the harness: parse and summarise the corpus on the bench runner and the target
-- **Depends on:** BENCH-04. **Model:** standard. **Size:** S. **Parallel with:** FORMAL-02.
+- **Depends on:** BENCH-04. **Model:** standard. **Size:** S. **Review:** C. **Parallel with:** FORMAL-02.
 - **Cites:** plan §1.7, §5.5, §9.2 (E1); ver §10; ADR 0022, ADR 0031.
 - E1 is answered in spirit by the spike recorded in `doc/bench-corpus.md` (measured 2026-11-16 on
   a 4 vCPU Xeon 2.3 GHz VM): a full parse and declaration walk takes 7.2 s warm and 8.7 s cold on
@@ -2039,7 +2039,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none.
 
 #### EVAL-06: E4: stock jdtls at 1, 3 and 10 worktrees
-- **Depends on:** FND-12, BENCH-02. **Model:** standard. **Size:** M. **Parallel with:** FND-05, EVAL-08.
+- **Depends on:** FND-12, BENCH-02. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** FND-05, EVAL-08.
 - **Cites:** plan §1.3, §1.7, §9.2 (E4); ADR 0028 (amended 2026-11-17), ADR 0031.
 - A `jfl-bench` suite `e4`: stock jdtls only (one per client, as a user gets it; started by the
   bench's launcher, `src/jdtls.rs`, and nothing of ours in between), driven with `initialize` and a fixed query script over LSP, with
@@ -2054,7 +2054,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none.
 
 #### EVAL-07: Golden resolution corpus and `java-fixtures` stage
-- **Depends on:** FORMAL-01 (the pinned JDK). **Model:** deep. **Size:** L. **Parallel with:** FORMAL-02.
+- **Depends on:** FORMAL-01 (the pinned JDK). **Model:** deep. **Size:** L. **Review:** C. **Parallel with:** FORMAL-02.
 - **Cites:** plan §5.6, §8; ver §4, §7.1; fnd §9.
 - `fixtures/java/resolution/`: 200+ small cases by construct (plan §5.6 list plus overloads,
   inheritance, generics, inner, anonymous and local classes, static imports, enums, records,
@@ -2085,7 +2085,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none (fixtures).
 
 #### EVAL-08: SCIP oracle (`jfl-oracle`)
-- **Depends on:** EVAL-07. **Model:** deep. **Size:** M. **Parallel with:** EVAL-06.
+- **Depends on:** EVAL-07. **Model:** deep. **Size:** M. **Review:** C. **Parallel with:** EVAL-06.
 - **Cites:** ver §7.1; plan §5.6; fnd §2.7.
 - `tools/jfl-oracle` (tool only, independent): read a SCIP index with the `scip` crate (0.10), map
   occurrences to (file, range, symbol, role), classify each call site by construct (from its syntax,
@@ -2104,7 +2104,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none (tooling).
 
 #### EVAL-09: E2 resolver bake-off
-- **Depends on:** EVAL-07, EVAL-08, EVAL-10, BENCH-05. **Model:** deep. **Size:** L. **Parallel with:** DEC-03.
+- **Depends on:** EVAL-07, EVAL-08, EVAL-10, BENCH-05. **Model:** deep. **Size:** L. **Review:** C. **Parallel with:** DEC-03.
 - **Cites:** plan §5.6, §9.2 (E2), §9.3; ver §7.1; ADR 0036.
 - Run each candidate resolver of plan §5.6 on the resolution corpus through thin wrappers in
   `jfl-eval` (a minimal tree-sitter resolver prototype of our own written as a spike; `ktcore`, which
@@ -2124,7 +2124,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none.
 
 #### EVAL-10: E3 `javac` worker spike: our own worker with a warm javac context
-- **Depends on:** EVAL-01. **Model:** standard. **Size:** M. **Parallel with:** FND-06, BENCH-05.
+- **Depends on:** EVAL-01. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** FND-06, BENCH-05.
 - **Cites:** plan §3, §9.2 (E3); ver §10; ADR 0036, ADR 0032 (amended 2026-11-17).
 - Write our own small worker in `java/javac-worker/` as the spike (ADR 0036; java-language-server
   and the JDK as reference only, no copied code, since its `ReusableCompiler.java` is GPL-2.0
@@ -4491,7 +4491,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 #### IDX-23: The summary vocabulary split: a neutral declaration and a per-language extension table
 - **Depends on:** IDX-17, LSP-06 (it opens the memory lane, right after M1: BOOT-08), IDX-24. IDX-24 first: once the references query stops reading
   `Import`'s Java flags, those flags can move into Java's extension without two lanes editing the
-  same fields. **Model:** deep. **Size:** L. **Parallel with:** IDX-25, and PREC-01 and PREC-02 (no other card of lane PREC: both
+  same fields. **Model:** deep. **Size:** L. **Review:** A. **Parallel with:** IDX-25, and PREC-01 and PREC-02 (no other card of lane PREC: both
   edit the resolver's reading of declarations).
 - **Cites:** plan §5.5, §6.1, §6.3; fnd §6 (persistent state, format versions); ver §4
   (goldens); ADR 0014, ADR 0031.
@@ -4597,7 +4597,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** none observable; the port grows.
 
 #### IDX-25: Language-neutral tests of `admit`, `other_languages` and `definition_others`
-- **Depends on:** IDX-17. **Model:** standard. **Size:** M. **Parallel with:** IDX-23, IDX-24.
+- **Depends on:** IDX-17. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** IDX-23, IDX-24.
 - **Cites:** ver §2 (the lowest level that can fail), §5 (contract suites).
 - **Why:** these rules are the core's, not Java's, but their tests sit in `jfl-lang-java`'s
   `tests/queries.rs`, over Java, since slice 2 moved the file whole. Porting them back over a fake
@@ -4880,7 +4880,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   beside each request's resolve.
 
 #### IDX-31: A stat audit for changes no event told of
-- **Depends on:** LSP-10, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Depends on:** LSP-10, LSP-06 (after M1). **Model:** deep. **Size:** S. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §4.3, §1.7; ADR 0014, ADR 0037, ADR 0041; `doc/formal-models.md` ("Not modelled yet").
 - **Why:** a change ADR 0041 does not cover (a hard link made after the last stat) stands behind
   `complete=true` until something causes a rescan, which on a quiet view may be never.
@@ -4900,7 +4900,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** ADR 0041's second limit is bounded in time.
 
 #### IDX-44: A hung mount stops only the requests on it
-- **Depends on:** IDX-30, LSP-06 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves
+- **Depends on:** IDX-30, LSP-06 (after M1). **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves
   `daemon/run.rs`, `daemon/views.rs` and `view_service.rs` alone.
 - **Cites:** plan §2.7, §4.1, §5.2, §7.1, §7.2; fnd §4.4; ADR 0007, ADR 0014, ADR 0016.
 - **Why:** one request on a worktree whose mount never answers (a dead NFS, SMB or sshfs server) stops the
@@ -5248,7 +5248,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** `complete=true` holds on macOS for accented file and directory names.
 
 #### IDX-65: A request that spells its file otherwise than the disk is answered
-- **Depends on:** IDX-46. **Model:** standard. **Size:** S. **Parallel with:** any that leaves `view_service.rs` alone.
+- **Depends on:** IDX-46. **Model:** standard. **Size:** S. **Review:** B. **Parallel with:** any that leaves `view_service.rs` alone.
 - **Cites:** plan §2.3, §4.1; ADR 0014; IDX-43, IDX-46.
 - **Why:** a Mac's disk finds `plain.java` under `Plain.java`, and a name in either Unicode spelling under the other. A view holds the disk's
   spelling, so a request with another is refused (`NotInGeneration`), and costs a rescan each time, since its path is one
@@ -5265,7 +5265,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** an agent that types an accented path on a Mac gets an answer.
 
 #### IDX-47: One take of a hint ends while directories keep appearing
-- **Depends on:** IDX-28, IDX-45, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any that leaves the fs adapter's
+- **Depends on:** IDX-28, IDX-45, LSP-06 (after M1). **Model:** deep. **Size:** S. **Review:** A. **Parallel with:** any that leaves the fs adapter's
   watch alone.
 - **Cites:** plan §4.3, §5; ADR 0037; IDX-45's review, L4.
 - **Why:** a take (`try_next`, `take` in `crates/jfl-adapter-fs/src/watch.rs`) first watches every new directory, then looks again,
@@ -5425,7 +5425,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** `complete`.
 
 #### IDX-50: A view with thousands of tracked files missing, or directories in their place
-- **Depends on:** IDX-34, IDX-49 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any that leaves the view service's hints alone.
+- **Depends on:** IDX-34, IDX-49 (after M1). **Model:** deep. **Size:** S. **Review:** A. **Parallel with:** any that leaves the view service's hints alone.
 - **Cites:** plan §1.7, §4.3; ADR 0014, ADR 0031; IDX-34's second review.
 - **Why:** two costs of files no event tells of, both older than IDX-34 and both safe.
   - **More than 4,096 tracked Java files missing: no answer is ever `complete`** (`UNHEARD_CAP`, `view_service.rs`). A sparse checkout of a large repository
@@ -5527,7 +5527,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** none on a tree whose ignore files are of any usual size; a second walk for one past the bound.
 
 #### IDX-51: Many hits on one long line of non-ASCII text
-- **Depends on:** IDX-34 (after M1). **Model:** standard. **Size:** S. **Parallel with:** any that leaves the references query alone.
+- **Depends on:** IDX-34 (after M1). **Model:** standard. **Size:** S. **Review:** B. **Parallel with:** any that leaves the references query alone.
 - **Cites:** plan §1.7, §11; IDX-34's last review.
 - **Why:** `LineIndex::range` counts a column from its line's start, over the characters that are not ASCII, so many sites on one such line cost the product of the two. A Java file
   with one line of 0.5 MB and 5,400 to 5,900 calls on it takes 0.7 to 2.2 s, and another client's hover waits almost as long; 8 MB gives neither an answer within 8 s. It is older than IDX-34, which sweeps the
@@ -5719,7 +5719,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** the completeness of references and hover; implementations of an interface's methods; summaries, the store's format.
 
 #### IDX-57: Implementations past the deadline in a file of many types
-- **Depends on:** IDX-53. **Model:** deep. **Size:** S. **Parallel with:** any that leaves the implementations query alone.
+- **Depends on:** IDX-53. **Model:** deep. **Size:** S. **Review:** B. **Parallel with:** any that leaves the implementations query alone.
 - **Cites:** plan §1.7, §11; ADR 0031; IDX-53's measurements.
 - **Why:** the query reads each found type's header by going over every reference of its file, and the local-class pass over every found type for a use, so a file costs the product of
   the two. With N types nested in one class below the target's, implementations take 5 s at 20,000 and 22 to 51 s at 100,000 before they say `deadline` (4 CPUs, 2026-12-24). It is older than IDX-53.
@@ -5867,7 +5867,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** `complete` for annotation types in a view with Lombok; under (a), one more kind of file to read.
 
 #### IDX-69: A null annotation that a `lombok.config` names by an inherited or a nested type
-- **Depends on:** IDX-64. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `queries/generators.rs` alone.
+- **Depends on:** IDX-64. **Model:** deep. **Size:** S. **Review:** A. **Parallel with:** any that leaves `queries/generators.rs` alone.
 - **Cites:** plan §2.1; ADR 0014, ADR 0043; IDX-64. JLS 6.5.5, 8.5. **A wrong `complete=true`,** older than IDX-64, which left it.
 - **Why:** a name after `CUSTOM:` may go through a type, and IDX-64 marks only the type declared by that very name.
   - **Inherited:** with `CUSTOM:my.Heir.NonNull`, where `my.Heir extends Outer` and `Outer` declares `NonNull`, Lombok writes the name, it compiles, and the class file has `my/Outer$NonNull` (run with 1.18.38). No type is declared by the name,
@@ -5883,7 +5883,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** `complete` for annotation types in a view with Lombok and such a setting.
 
 #### IDX-70: Places for a `lombok.config` take half of what a pin may stat
-- **Depends on:** IDX-68. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `view_service.rs` alone.
+- **Depends on:** IDX-68. **Model:** deep. **Size:** S. **Review:** A. **Parallel with:** any that leaves `view_service.rs` alone.
 - **Cites:** plan §4.3; ADR 0014; IDX-68, LSP-10.
 - **Why:** beside each tracked file in an ignored directory a pin stats the file and, for each directory above it that the listing did not read, a place for a `.git` and since IDX-68 one for a `lombok.config`. At most 4,096 paths (`UNHEARD_CAP`), past which no answer is `complete`.
   - **The limit comes sooner, without Lombok too.** With one tracked file in each ignored directory it is reached at about 1,365 directories, before at about 2,047 (run on the fake: 1,400 of them were 2,801 paths and `complete`, and are 4,202 now). The benchmark corpora have none of this, so their shares do not show it.
@@ -5901,7 +5901,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** `complete` in views with many tracked files in ignored directories; the text of one reason.
 
 #### IDX-71: A look above the root may ask an automounter for a mount
-- **Depends on:** IDX-68. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `view_service.rs` and `jfl-adapter-fs`'s `file.rs` alone.
+- **Depends on:** IDX-68. **Model:** deep. **Size:** S. **Review:** B. **Parallel with:** any that leaves `view_service.rs` and `jfl-adapter-fs`'s `file.rs` alone.
 - **Cites:** plan §4.3, §5.2, §11; ADR 0014; IDX-68.
 - **Why** (read, not run): each pin opens `lombok.config` in every directory above the root. In a directory that an automounter keeps, as `/home` may be, to open a name is to ask for a mount of that name, which can take seconds or hang. The look has no deadline, and the daemon waits for it, so
   other requests wait too. Git has `GIT_CEILING_DIRECTORIES` for this.
@@ -5994,7 +5994,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** fewer wrong `complete`; no protocol change, nothing stored changes.
 
 #### IDX-77: Five readings of the text go on to its end for each place
-- **Depends on:** PREC-05. **Model:** standard. **Size:** S. **Parallel with:** any that leaves `scan.rs` alone.
+- **Depends on:** PREC-05. **Model:** standard. **Size:** S. **Review:** A. **Parallel with:** any that leaves `scan.rs` alone.
 - **Cites:** plan §1.7, §11; ADR 0015, ADR 0031.
 - **Why:** the review of PREC-05 found one reading that was quadratic in a file that repeats an opening token, and it was given a window. These are older, found by reading `scan.rs`, `part.rs` and `resolve/`. None makes a wrong answer: a request is slow, or stops at its deadline.
 - **Scope,** in this order:
@@ -6084,7 +6084,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** a wrong `complete` less; no protocol change, nothing stored changes.
 
 #### IDX-72: A generation's first query looks at each file's names once
-- **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.
+- **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves the part's file alone.
 - **Cites:** plan §1.7, §5.5, §16; ADR 0031; IDX-18, IDX-37, IDX-52, IDX-66, IDX-68.
 - **Why:** `jfl-instructions`' `name_tables` on small is 36.67 million instructions, 7.8 % over its baseline of 34.02, and `bench-gate` fails at 10 %. Rules to come add work for each file. The baseline stays where it is.
 - **Where it goes** (callgrind, a build of IDX-66's before its last step): the table of declared names 21.3 million, what `facts` asks about each file about 7.9, the query itself 3.9, parents and children 2.0.
@@ -6184,7 +6184,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** a larger share of `complete` for methods beside Groovy files; none elsewhere. The names of other languages' files are read again (their version is 9).
 
 #### IDX-67: Fields beside large's Groovy files: words in strings, and `extensions`
-- **Depends on:** IDX-62. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names.rs` and `groovy_comments.rs` alone.
+- **Depends on:** IDX-62. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves `other_names.rs` and `groovy_comments.rs` alone.
 - **Cites:** plan §2.1; ADR 0014, ADR 0043; IDX-34, IDX-62.
 - **Why:** on large no reference to a field is `complete`. Freeing what follows gives 0 → **352** of 400 (words replaced in a scratch copy, 2026-12-25); the methods stay at 0. It pays only as a set: any one word left withholds every field.
 - **The words left on large after IDX-62:** ten `extensions` in code, each `.extensions.getByType`, `.getByName` or `.configure`; and four in strings: `"Lazy Configuration"` in the comment of a build file that a test writes, `project.extensions.getByName` twice in such a file, and
@@ -6207,7 +6207,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** a larger share of `complete` for fields beside Gradle's Groovy sources.
 
 #### IDX-61: A narrower guard for `javax.inject` and for benchmarks
-- **Depends on:** IDX-52; after IDX-58 and IDX-62. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `jfl-lang-java`'s `processors` and `queries/generators.rs` alone.
+- **Depends on:** IDX-52; after IDX-58 and IDX-62. **Model:** deep. **Size:** S. **Review:** A. **Parallel with:** any that leaves `jfl-lang-java`'s `processors` and `queries/generators.rs` alone.
 - **Cites:** plan §2.1; ADR 0014, ADR 0043; IDX-52.
 - **Why:** 84 of the 85 answers that IDX-52 withdrew on small were right (its card), 0.71 points of `references_complete`. **What would give back the largest part, measured in a scratch copy:** with the Kotlin build logic counted for no
   processor 85.64 becomes 86.30, of the 86.35 before (83 answers).
@@ -6259,7 +6259,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** the completeness of references and hover beside other JVM languages.
 
 #### IDX-48: Narrower rules for AspectJ files and for constructors beside Groovy
-- **Depends on:** IDX-34 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references query's completeness alone.
+- **Depends on:** IDX-34 (after M1). **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves the references query's completeness alone.
 - **Cites:** plan §2.1; ADR 0014; IDX-16, IDX-34.
 - **Why:** two of IDX-34's rules are safe and blunt. Every `.aj` file counts for every target, so the 13 in one module of spring-framework
   keep the whole repository incomplete, whatever the owner decides on processors. And every constructor stays incomplete beside one Groovy source file: junit-framework has 4,
@@ -6293,7 +6293,7 @@ one string table for all summaries.
 
 #### IDX-36: Compact summaries in memory, one block each
 - **Depends on:** IDX-23, with which it is designed and done, for one bump of the store's format. **Model:** deep.
-  **Size:** M. **Parallel with:** lane PREC, IDX-13.
+  **Size:** M. **Review:** A. **Parallel with:** lane PREC, IDX-13.
 - **Cites:** plan §1.7, §5.5; fnd §6; ADR 0031; IDX-29's card.
 - **Why:** on large, reference sites take 138 MiB, strings and spans 124 and declarations 50 of the 439 MiB in
   use, and size-class rounding about 28 (`doc/bench/README.md`, "Memory, part by part").
@@ -6309,7 +6309,7 @@ one string table for all summaries.
 - **Impact:** speed (memory); the store's format (a cache), in IDX-23's bump.
 
 #### IDX-37: Flat name tables
-- **Depends on:** IDX-36. **Model:** deep. **Size:** M. **Parallel with:** lane PREC, IDX-13, IDX-14.
+- **Depends on:** IDX-36. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** lane PREC, IDX-13, IDX-14.
 - **Cites:** plan §1.7, §5.5; ADR 0031; IDX-18's and IDX-29's cards.
 - **Why:** a large view's name tables take 79 MiB: a boxed key, a slot and two lists per name. One sorted arena
   with offset arrays should save about 60, and every extra worktree pays for tables of its own.
@@ -6324,7 +6324,7 @@ one string table for all summaries.
 - **Impact:** speed (memory).
 
 #### IDX-38: The large tier's memory measured again; reference sites on disk only if still over
-- **Depends on:** IDX-37. **Model:** deep. **Size:** L (S if the measurement is within budget). **Parallel with:** lane PREC, IDX-13, IDX-14.
+- **Depends on:** IDX-37. **Model:** deep. **Size:** L (S if the measurement is within budget). **Review:** A. **Parallel with:** lane PREC, IDX-13, IDX-14.
 - **Cites:** plan §1.7, §4, §5.5; ADR 0007, ADR 0014, ADR 0031; IDX-29's card.
 - **Measure first:** `just bench jfl-worktrees large`, part by part as IDX-29 did. Within 250 MB: record it, close
   the waiver in plan §1.7 and stop. `rss_base` does not fill the cache of parsed trees, which holds up to about 14 MiB
@@ -6890,7 +6890,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   fixture worktree, protocol goldens); bench (`queries`).
 
 #### LSP-08: `textDocument/implementation`: a limit for long lists
-- **Depends on:** LSP-07, DEC-06's first half (ADR 0040). **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Depends on:** LSP-07, DEC-06's first half (ADR 0040). **Model:** standard. **Size:** S. **Review:** B. **Parallel with:** any.
 - **Cites:** plan §2.2, §2.5; ADR 0014, ADR 0040.
 - **Why:** DEC-06 cut `textDocument/references` by default; `textDocument/implementation` still
   sends every location, in the envelope's order. Its lists are short but for widely used types:
@@ -7041,7 +7041,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** protocol (an additive field, minor 1.2); hover's text.
 
 #### LSP-12: Answer for a declaration inside a body
-- **Depends on:** LSP-11, LSP-06 (after M1). **Model:** standard. **Size:** M. **Parallel with:** any.
+- **Depends on:** LSP-11, LSP-06 (after M1). **Model:** standard. **Size:** M. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §2.1, §2.2, §2.5; ADR 0014.
 - **Why:** found by LSP-11's review with EVAL-13's probe. A declaration inside a body (a local class and its
   members, an anonymous class's method, a parameter, a local variable) has no symbol identity, so the index
@@ -7067,7 +7067,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** hover and references over LSP; perhaps a protocol minor.
 
 #### LSP-13: Hover never says `complete` while the client holds unsaved text
-- **Depends on:** LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Depends on:** LSP-06 (after M1). **Model:** deep. **Size:** S. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §2.1, §2.5, §4; ADR 0014; `doc/eval/m1.md`, "What LSP cannot carry".
 - **Why:** LSP-06's review. `U.java` is open and `t.mm(1)` is typed, not saved. Hover on `mm` says `0 exact, 0 possible,
   complete`, and references send `[]` with no error. `ContentModified` is raised only when a hit already lies in the changed
@@ -7176,7 +7176,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** LSP capabilities (`workspace/symbol`).
 
 #### LSP-18: Keep proofs per generation
-- **Depends on:** LSP-09. **Model:** deep. **Size:** M. **Parallel with:** any.
+- **Depends on:** LSP-09. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §2.5, §2.7, §4.3; ADR 0014, ADR 0031.
 - **Why:** found by LSP-09's review. A references list of a very common name spends its 2 s on proofs, and what is not proved by
   then is sent as `possible`, most of it cut by `referencesLimit`. Asking again starts from nothing, so the list never settles.
@@ -7757,7 +7757,7 @@ step no longer does.
 - **Impact:** fewer wrong `exact` and `complete`; no protocol change, and no source is read again.
 
 #### PREC-16: Prove a method over a generic parent's by the arguments of the `extends` clause
-- **Depends on:** PREC-15. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `resolve.rs` alone.
+- **Depends on:** PREC-15. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves `resolve.rs` alone.
 - **Cites:** plan §2.1; ver §7; ADR 0014; JLS 8.4.2, 8.4.8.
 - **Why:** `class OrderHandler extends Handler<Order> { void handle(Order o) }` over `handle(T)`: a call on an `OrderHandler` is not proved, before PREC-15 as after it. The erased parameters are `Order` and `Object`, and nothing says that one overrides the other, so both are possible. A handler, a converter, a repository and a comparator are written this way.
 - **How:** read the type arguments that the `extends` or `implements` clause writes, put them for the parent's variables along the chain, and compare what comes out with what the child writes. The references and the implementations of both methods ask the same question.
@@ -7777,7 +7777,7 @@ step no longer does.
 - **Impact:** more `exact` and `complete`; no protocol change.
 
 #### PREC-17: Prove a method that overrides one of a generic type with the same parameters
-- **Depends on:** PREC-15. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `resolve.rs` alone.
+- **Depends on:** PREC-15. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves `resolve.rs` alone.
 - **Cites:** plan §2.1; ver §7; ADR 0014; JLS 4.8, 8.4.2, 15.12.2.5.
 - **Why:** `class Text extends Converter<String> { boolean canWrite(Class<?> type) }` over the same `canWrite` of `Converter<T>`: PREC-15 proves neither, because a raw type may erase one of the two and not the other. On most receivers no raw type is there, and `Text`'s is meant.
 - **How:** a proof that no type between the receiver and the two methods is raw, by the `extends` and `implements` clauses and the receiver's own type as written; then the same text with the variables passed on unchanged is the same method. PREC-16 needs the same clauses read.
@@ -8025,7 +8025,7 @@ step no longer does.
 - **Impact:** fewer `exact` across the builds of one worktree.
 
 #### PREC-24: The mark of a broken file is javac's parser's, also where it costs nothing
-- **Depends on:** PREC-20. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Depends on:** PREC-20. **Model:** standard. **Size:** S. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §2.1; ver §7.6. JLS 3.10, 4.3, 8.1, 8.6, 9.7, 14.4, 15.11.
 - **Why:** javac's parser refuses these and `jfl` does not mark them. None was found to swallow or move a declaration, so no answer is wrong by them; a reader who is told that no file has a syntax error is told too much.
 - **Scope:** `class record` and the other names that a type may not have; `var` where it may not be, and two variables in one `var`; `super.super.f()`; `throws int`; `int... a[]`; `case 1, default`; `@Target(ElementType.since = "6.0")`; `transitive` twice in a module; numbers
@@ -8037,7 +8037,7 @@ step no longer does.
 - **Impact:** `complete` is withheld from a view with such a file.
 
 #### PREC-25: `status` names the files with a syntax error
-- **Depends on:** PREC-20. **Model:** standard. **Size:** S. **Parallel with:** any that does not change the protocol.
+- **Depends on:** PREC-20. **Model:** standard. **Size:** S. **Review:** B. **Parallel with:** any that does not change the protocol.
 - **Cites:** plan §2.1, §3; ADR 0014.
 - **Why:** an answer says that a file of the view has a syntax error, and one such file takes `complete` from every answer. For what the parser reports the file has a diagnostic; for what only `strict.rs` finds, nothing says which file it is.
 - **Scope:** the paths of a view's files with a syntax error in `status`, the first few and the count, those without a diagnostic said to be so. Where in the file, if the walk can say it at no cost.
@@ -8048,7 +8048,7 @@ step no longer does.
 - **Impact:** `status` (additive).
 
 #### PREC-27: A static import's name with more than five overloads leads somewhere
-- **Depends on:** PREC-19. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `likely_definition`.
+- **Depends on:** PREC-19. **Model:** standard. **Size:** S. **Review:** B. **Parallel with:** any that does not touch `likely_definition`.
 - **Cites:** plan §2.1, §2.3; ver §7; ADR 0014, ADR 0045. JLS 7.5.3.
 - **Why:** on small, `jfl lsp` answers nothing at 460 of the 1,131 names in static imports of several members (`importing_several_answered` 59.33 %; PREC-19). **The resolver finds the members each time:** the envelope has them all as `overload_not_proved`.
   The 460 are those with six or more, and `MAX_LIKELY` sends five at most. The longest list has 93.
@@ -8064,7 +8064,7 @@ step no longer does.
 - **Impact:** more likely definitions over LSP, at imports alone.
 
 #### PREC-28: A build that another includes is known without a settings file of its own
-- **Depends on:** PREC-23. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `source_tree`. After PROJ-08.
+- **Depends on:** PREC-23. **Model:** standard. **Size:** S. **Review:** A. **Parallel with:** any that does not touch `source_tree`. After PROJ-08.
 - **Cites:** plan §2.1; ver §7; ADR 0014, ADR 0049.
 - **Why:** `includeBuild("tools")` makes `tools` a build of its own, also where it has no settings file. An import from there into the rest is then `exact`, though it may mean a published version. The same holds for a build whose `settings.gradle` Git ignores, and for one with a `settings.gradle.dcl`.
 - **Scope:** the directories that a settings file includes by a literal path are builds. The script's text is read already, but for names and signs of tools alone; the paths are a new fact of it, kept with the file's summary. A path that is computed is not known, and stays a named limit.
@@ -8118,7 +8118,7 @@ step no longer does.
 - **Impact:** fewer `exact` in repositories whose libraries are published as AARs.
 
 #### PREC-31: A package called `resources` is no `resources` directory
-- **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `queries/snapshot.rs`.
+- **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Review:** A. **Parallel with:** any that does not touch `queries/snapshot.rs`.
 - **Cites:** plan §2.1; ADR 0049.
 - **Why** (review of PREC-26): `may_be_a_library_s` looks for `resources` in the whole path, so a class in `src/main/java/com/acme/resources/` is likely wherever it is used from but its own directory. JAX-RS projects often name a package so. It costs `exact` alone and makes nothing wrong.
 - **Scope:** ask the file's source root, `source_root(to)`, for the segment and not its package's directories. A file with no source root that is known is asked as today.
@@ -8129,7 +8129,7 @@ step no longer does.
 - **Impact:** more `exact` where a package has that name.
 
 #### PREC-32: The premise is named wherever an answer waits for it
-- **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `implementations.rs`.
+- **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Review:** B. **Parallel with:** any that does not touch `implementations.rs`.
 - **Cites:** plan §2.1; ADR 0049.
 - **Why** (review of PREC-26): in two places an answer is less because of a premise and does not say which, so before the first look at the caches has ended it does not say to ask again. Nothing false is said.
 - **Scope:**
@@ -8142,7 +8142,7 @@ step no longer does.
 - **Impact:** the text of reasons.
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
-- **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.
+- **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Review:** B. **Parallel with:** IDX-37.
 - **Cites:** plan §2.2, §2.5; ver §7; ADR 0014, ADR 0045.
 - **Why:** behind a value whose type is proved, a definition names no place at all today when the member is not: Lombok or a parent outside the view may add
   one, or two overloads take the arguments' number.
@@ -8173,7 +8173,7 @@ step no longer does.
 - **Impact:** more `exact`.
 
 #### PREC-07: Uses proved to be another declaration's come last
-- **Depends on:** PREC-03; best after PREC-06. **Model:** deep. **Size:** S. **Parallel with:** any of the memory lane.
+- **Depends on:** PREC-03; best after PREC-06. **Model:** deep. **Size:** S. **Review:** B. **Parallel with:** any of the memory lane.
 - **Cites:** plan §2.2, §2.5; ADR 0014, ADR 0040, ADR 0044.
 - **Scope:** `possible` in this order: what may be the target, nearest first; then what the resolver proves to be another
   declaration's, which it says today and does not use for the order. An override and an overload of the target count with the first.
@@ -8188,7 +8188,7 @@ step no longer does.
 - **Impact:** LSP capabilities (the order of references).
 
 #### PREC-08: Implementations that extend another type of the name come last; the lane's last measurement
-- **Depends on:** PREC-04, PREC-07. **Model:** deep. **Size:** S. **Parallel with:** any of the memory lane.
+- **Depends on:** PREC-04, PREC-07. **Model:** deep. **Size:** S. **Review:** B. **Parallel with:** any of the memory lane.
 - **Cites:** plan §2.2; ADR 0014, ADR 0044; LSP-08's card.
 - **Scope:** a class whose header is proved to name another type is said to, and goes last with everything that is in
   the closure only through it. Same-package headers are proved by PREC-04. LSP-08's limit then cuts those first.
@@ -8202,7 +8202,7 @@ step no longer does.
 - **Impact:** LSP capabilities (the order of implementations).
 
 #### PREC-09: Overrides and overloads told apart in references
-- **Depends on:** PREC-06, PREC-07; IDX-15, since it comes after the CLI (ADR 0047): it orders and explains, and proves no use more. **Model:** deep. **Size:** M. **Parallel with:** any.
+- **Depends on:** PREC-06, PREC-07; IDX-15, since it comes after the CLI (ADR 0047): it orders and explains, and proves no use more. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §2.2; ver §7; ADR 0014, ADR 0044; SEM-03's and DEC-06's cards. JLS 8.4.2, 8.4.8.1, 15.12.2.
 - **Scope:** a call proved to bind to an override, or to the method the target overrides, stays `possible`, says which, and
   follows the target's own; a call proved to have another overload's number of arguments goes with PREC-07's last. A varargs overload
@@ -8295,7 +8295,7 @@ The second carrier (ADR 0034), after lanes PREC and PROJ (ADR 0044, ADR 0047): t
 so citations stay valid; IDX-15 is M2's gate.
 
 #### IDX-13: `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`
-- **Depends on:** LSP-06, IDX-34 (its completeness rule first, so that the last line and the goldens are written once; orchestrator, 2026-12-22), PREC-08 and PROJ-05 (lanes PREC and PROJ come first: ADR 0044, ADR 0047). **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
+- **Depends on:** LSP-06, IDX-34 (its completeness rule first, so that the last line and the goldens are written once; orchestrator, 2026-12-22), PREC-08 and PROJ-05 (lanes PREC and PROJ come first: ADR 0044, ADR 0047). **Model:** standard. **Size:** L, in two steps. **Review:** B. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
 - **Cites:** plan §2.3, §2.4; ver §2, §4; ADR 0034, ADR 0040, ADR 0042.
 - **Two steps, a commit each** (DEC-06, the owner, 2026-12-22): **1.** `refs`, `sym`, `status`, with the output, exit
   codes, schema and `daemon` they need; **2.** `def`, `hover`, `impls`, and `sync` last. `sync` is not taught to agents
@@ -8337,7 +8337,7 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Impact:** CLI (v1); `--json` schema (v1).
 
 #### IDX-14: CLI plugin, skill, `AGENTS.md` and cloud setup
-- **Depends on:** IDX-13. **Model:** standard. **Size:** M. **Parallel with:** none.
+- **Depends on:** IDX-13. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** none.
 - **Cites:** plan §2.4, §2.6; ADR 0034.
 - `plugin/cli/` (the CLI plugin: manifest, `bin/jfl` launcher, LSP-05's `.lsp.json` entry, `skills/jfl/SKILL.md` telling an
   agent when to prefer `jfl refs` over grep and how to read the compact output and its last line, `complete`
@@ -8358,7 +8358,7 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Impact:** distribution.
 
 #### IDX-15: ⛳ M2 gate: the CLI carrier
-- **Depends on:** IDX-14. **Model:** standard. **Size:** M. **Parallel with:** none.
+- **Depends on:** IDX-14. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.2; ver §10, §11; ADR 0014, ADR 0031, ADR 0034.
 - The M2 gate as tests, written down in `doc/eval/m2.md`: the 50 golden envelope cases of LSP-06
   through `jfl … --json`, agreeing with the LSP carrier; every subcommand and exit code e2e; the
@@ -8375,7 +8375,7 @@ so citations stay valid; IDX-15 is M2's gate.
 
 #### IDX-35: Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming`
 - **Depends on:** IDX-15; next after it (DEC-06, ADR 0042; moved up from M5, split from REL-01, which keeps
-  outgoing calls). E0's share of call hierarchy may move it (DEC-06's card). **Model:** standard. **Size:** M.
+  outgoing calls). E0's share of call hierarchy may move it (DEC-06's card). **Model:** standard. **Size:** M. **Review:** A.
   **Parallel with:** PREC-09.
 - **Cites:** plan §2.2, §2.4, §2.5; ADR 0014, ADR 0040, ADR 0042.
 - Who calls this: the references query kept to call sites, each with the declaration that encloses it, `exact` and
@@ -8428,7 +8428,7 @@ Rules for every card, beside lane PREC's: **what is not known refuses** (a relea
 is told by the class file found, **never by how the name looks**: `javax.*` is the JDK's and libraries' both.
 
 #### PROJ-01: The Gradle model, from an init script that the user runs, then `jfl`
-- **Depends on:** nothing; it comes after PROJ-11 by the lane's order. The owner decided ADR 0048 and its premises on 2026-12-29. **Model:** deep. **Size:** L, in two slices. **Parallel with:** any.
+- **Depends on:** nothing; it comes after PROJ-11 by the lane's order. The owner decided ADR 0048 and its premises on 2026-12-29. **Model:** deep. **Size:** L, in two slices. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §2.1, §5.7, §11; fnd §2.4; ADR 0015, ADR 0047, ADR 0048.
 - **S1, the model made by the user's own run.** An init script shipped with `jfl`, run with the project's wrapper, writes the model to `jfl`'s state directory.
   `jfl-adapter-gradle` reads it as untrusted input behind the `ProjectModelSource` port, the store keeps it by fingerprint, and `status` names it, its date, and whether it is current or why not.
@@ -8553,7 +8553,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** the state directory; `status`.
 
 #### PROJ-16: Hover and `status` say why a task of a current model confirms nothing
-- **Depends on:** PROJ-02. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Depends on:** PROJ-02. **Model:** standard. **Size:** S. **Review:** B. **Parallel with:** any.
 - **Cites:** plan §2.1, §5.7; ADR 0049.
 - **Why:** a task may have a reason in the model to claim nothing while the model is current. Then its tests stay likely, hover adds no line, and `status` calls the build current with no reason beside it. The user ran the command and is not told that another run will not help.
 - **Found** in the trials of PROJ-02 on 8.14.3 and 9.9.1: `implementation localGroovy()` puts JARs of Gradle's own installation on every class path, whose origin the script does not know (`origin`), so no test of such a module is confirmed. The script's own line on the terminal says only that "2 of them have a reason in the model to claim nothing".
@@ -8566,7 +8566,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** words in hover and `status`; no answer changes.
 
 #### PROJ-14: The Gradle script: what it still misses in a build file's plugins, and what it is too strict about
-- **Depends on:** PROJ-13, whose fourth review found these on 8.14.3 and 9.9.1; the first before PROJ-08. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Depends on:** PROJ-13, whose fourth review found these on 8.14.3 and 9.9.1; the first before PROJ-08. **Model:** standard. **Size:** S. **Review:** A. **Parallel with:** any.
 - **Cites:** plan §4.4, §11; ADR 0048.
 - **An open version refuses more than it must** (PROJ-02): one on any class path of any compile task takes the proof about tests from the whole build, for a build file may ask that class path which sources the tests are given. The
   narrower rule refuses only a build where something does ask. **Neither form of it is built** (2026-12-30):
@@ -8590,7 +8590,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** the script's number; the goldens; no protocol change.
 
 #### PROJ-15: The versions of a Maven build's own modules, read from its `pom.xml` files
-- **Depends on:** PREC-26; the owner's decision, by a new ADR. **Model:** deep. **Size:** M. **Parallel with:** any.
+- **Depends on:** PREC-26; the owner's decision, by a new ADR. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any.
 - **Low priority:** taken up only when a Maven user or a real case turns up.
 - **Cites:** plan §2.1, §5.8, §11; ADR 0014, ADR 0015, ADR 0049.
 - **Why:** after an `install` the repository's own modules lie in `~/.m2/repository`, so nearly every import between modules of a Maven build is likely (PREC-26), and no Gradle model will confirm one. It stays strict until this is decided.
@@ -8607,7 +8607,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** more `exact` in Maven builds of several modules.
 
 #### PROJ-02: Modules, visibility and `EnvironmentKey` in the envelope
-- **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-08.
+- **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** PROJ-08.
 - **Cites:** plan §2.1, §5.4, §5.7, §10.3; ver §7.2; ADR 0048.
 - **Two steps** (2026-12-30): **1.** the premises that a model's source sets bear out are confirmed ("Confirms a premise" below), right after PREC-23 and before PROJ-08; **2.** the rest of this card, which leaves places out of a list.
 - **The first step is three commits** (coordinator, 2026-12-30), each landed alone:
@@ -8705,7 +8705,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** `--json` schema (additive: module fields).
 
 #### PROJ-03: Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage
-- **Depends on:** FND-10. **Model:** deep. **Size:** L, in two steps. **Parallel with:** PROJ-04, PROJ-06, PROJ-07.
+- **Depends on:** FND-10. **Model:** deep. **Size:** L, in two steps. **Review:** A. **Parallel with:** PROJ-04, PROJ-06, PROJ-07.
 - **Cites:** plan §5.4, §5.8, §11; fnd §6; ver §4, §8; ADR 0023 (amended 2026-11-17).
 - **It comes after PROJ-11** (2026-12-29), which brings the part of it that it needs, and does not wait for PROJ-07: the JDK's names come from the table of PROJ-04, so no proof waits for
   this reader but one through a JAR (PROJ-08).
@@ -8787,7 +8787,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** a committed table and its tool; binary size; a workflow outside `Required`; the gate, by the fetch's self-test.
 
 #### PROJ-05: ⛳ Library types in hover and definition; M3 gate
-- **Depends on:** PROJ-02, PROJ-03's second step; PROJ-06 to PROJ-09, for the gate. **Model:** standard. **Size:** M. **Parallel with:** none.
+- **Depends on:** PROJ-02, PROJ-03's second step; PROJ-06 to PROJ-09, for the gate. **Model:** standard. **Size:** M. **Review:** B. **Parallel with:** none.
 - **Cites:** plan §10.3; ver §8.
 - Hover and definition into library types (signature, Javadoc when a sources JAR exists, the
   library's coordinates); `doc/eval/m3.md` lists the M3 gate items with their tests: classpath
@@ -8929,7 +8929,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** more `exact`; `lombok.config` a new input of the view.
 
 #### PROJ-10: Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out
-- **Depends on:** PROJ-06, all slices: it comes right after S3. **Model:** deep. **Size:** M, in two steps. **Parallel with:** PROJ-03, PROJ-04.
+- **Depends on:** PROJ-06, all slices: it comes right after S3. **Model:** deep. **Size:** M, in two steps. **Review:** A. **Parallel with:** PROJ-03, PROJ-04.
 - **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0043, ADR 0045; PROJ-06, IDX-68.
 - **Why:** today each of them has its type, and every type nested in it, count as holding anything, which ends every proof there. **The bench corpora say little of the gain:** the lombok one has no `@Value` and few builders (+0.15 points of definitions, 1,105 uses of a builder's members).
   These annotations are widely used elsewhere, so the evidence is this card's own fixtures.
@@ -8970,7 +8970,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** more `exact` in types with these annotations; more likely definitions.
 
 #### PROJ-07: A proof goes on through a supertype of the JDK
-- **Depends on:** PROJ-04, PREC-06, PREC-20, PROJ-01's S1, PROJ-08 (the first proof on a model, and the walk). **Model:** deep. **Size:** M. **Parallel with:** PROJ-02, PROJ-09.
+- **Depends on:** PROJ-04, PREC-06, PREC-20, PROJ-01's S1, PROJ-08 (the first proof on a model, and the walk). **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** PROJ-02, PROJ-09.
 - **Cites:** plan §2.1, §5.6, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0048, ADR 0049 (what is not checked about the build makes an answer likely). JLS 6.4.1, 6.5.2, 7.5.1, 8.2, 8.4.8, 9.4.1, 15.12.1.
 - **Only with a current Gradle model** (the owner, 2026-12-29). Without one a hit stays likely, as before. For the compile task of the file that asks, each of them if it is in several, the model has to show:
   - no boot class path (`options.bootstrapClasspath`);
@@ -9030,7 +9030,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** more `exact`; `--json` schema (additive: an evidence value); memory.
 
 #### PROJ-08: A proof goes on through a supertype in a third-party JAR
-- **Depends on:** PROJ-01's S1, PROJ-03's first step. Not on PROJ-02: it needs a file's class path, not the modules' visibility. **Model:** deep. **Size:** M. **Parallel with:** PROJ-02, PROJ-09.
+- **Depends on:** PROJ-01's S1, PROJ-03's first step. Not on PROJ-02: it needs a file's class path, not the modules' visibility. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** PROJ-02, PROJ-09.
 - **It brings the walk that PROJ-07 then uses,** in a commit of its own before the JARs (PROJ-07 comes after it since 2026-12-29): `walk_members` going on through a type outside the view whose names are known, by single-type imports alone, each proof tried without it
   first, and an evidence value of its own with its own premises. A JDK type above a library's refuses the proof, `Object` apart, whose names
   the resolver has, until PROJ-07 or the JDK that the model names is read (PROJ-03's second step). The chain that gives the gain on large ends at
@@ -9086,7 +9086,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** more `exact` where there is a model; `--json` schema (additive: the evidence's name).
 
 #### PROJ-12: What Lombok adds, and proofs, in the intact parts of a file with a syntax error
-- **Depends on:** PROJ-10. **Model:** deep. **Size:** M. **Parallel with:** PROJ-03, PROJ-04.
+- **Depends on:** PROJ-10. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** PROJ-03, PROJ-04.
 - **Cites:** plan §2.1, §2.5, §4.4, §5.6; ver §7; ADR 0014, ADR 0045.
 - **Why:** an agent asks in the middle of its edits, when a file often does not parse. One error anywhere in it takes away every lead to a member that Lombok adds, and every proof, in the methods that are whole too.
 - **It holds for both files,** each by itself (tried 2026-12-29 with one broken method beside whole ones):
@@ -9199,7 +9199,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** LSP capabilities (definition) and hover's status line, where Gradle's cache is there.
 
 #### PROJ-09: Generated sources found on disk, possibly stale, never a proof
-- **Depends on:** IDX-52, PREC-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-08.
+- **Depends on:** IDX-52, PREC-01. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** PROJ-08.
 - **Cites:** plan §2.1, §4.2, §5.7; ADR 0014, ADR 0043, ADR 0045, ADR 0047.
 - **Why:** after a build the worktree holds what its generators wrote, in directories Git ignores. On fineract 787 files import such types, and about 94,000 names in them bind to nothing
   without them. An agent asks where such a type is, and gets no answer.
@@ -9237,7 +9237,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** none (a spike).
 
 #### SEM-01: Resolver core per DEC-04
-- **Depends on:** PROJ-05, DEC-04. **Model:** deep. **Size:** L. **Parallel with:** SEM-04.
+- **Depends on:** PROJ-05, DEC-04. **Model:** deep. **Size:** L. **Review:** A. **Parallel with:** SEM-04.
 - **Cites:** plan §5.4, §5.6, §6.1, §10.4; ADR 0014; DEC-04's ADR.
 - The resolver DEC-04 chose (our own grows in `jfl-lang-java` behind the `NameResolver` port,
   plan §5.6, decided 2026-12-21 on IDX-17: scopes, imports, type hierarchy, member lookup,
@@ -9258,7 +9258,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** dependency graph (new crate if our own).
 
 #### SEM-02: Resolver: inferred receivers and generated members
-- **Depends on:** SEM-01. **Model:** deep. **Size:** L. **Parallel with:** SEM-05.
+- **Depends on:** SEM-01. **Model:** deep. **Size:** L. **Review:** A. **Parallel with:** SEM-05.
 - **Cites:** plan §3.3, §5.6; ver §7.1.
 - `var`, lambdas (target typing), streams, method references, and members generated by Lombok (what PROJ-06
   refuses without a version) and MapStruct (from the processors in the project model, marked as generated); what stays unproved
@@ -9270,7 +9270,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** none (internal).
 
 #### SEM-03: Exact answers in the envelope; envelope-honesty mutants
-- **Depends on:** SEM-02. **Model:** deep. **Size:** M. **Parallel with:** SEM-05.
+- **Depends on:** SEM-02. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** SEM-05.
 - **Cites:** plan §2.1, §2.2; ver §7.3; ADR 0014.
 - Its place is after M3, not pulled ahead (DEC-06, 2026-12-22, ADR 0042). What needs no project model is lane PREC's, before
   the CLI (ADR 0044): this card adds what SEM-01 and SEM-02 prove. REL-01's outgoing calls wait for it.
@@ -9292,7 +9292,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** none (internal).
 
 #### SEM-04: `javac` worker (our own, scip-java plugin) and pool
-- **Depends on:** PROJ-02, DEC-05. **Model:** deep. **Size:** L. **Parallel with:** SEM-01.
+- **Depends on:** PROJ-02, DEC-05. **Model:** deep. **Size:** L. **Review:** A. **Parallel with:** SEM-01.
 - **Cites:** plan §3.1, §3.3, §3.4, §5.4, §14; ver §5, §6.4; ADR 0036.
 - `java/javac-worker/` hardened from EVAL-10's spike, our own code (one javac context kept warm,
   the fresh-compiler fallback, body blanking of dependency sources if EVAL-10 kept it, class
@@ -9314,7 +9314,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** new adapter; Java source in the repository.
 
 #### SEM-05: Semantic diagnostics, processors and `jfl diag`
-- **Depends on:** SEM-04, LSP-04. **Model:** deep. **Size:** L. **Parallel with:** SEM-02, SEM-03, SEM-08.
+- **Depends on:** SEM-04, LSP-04. **Model:** deep. **Size:** L. **Review:** A. **Parallel with:** SEM-02, SEM-03, SEM-08.
 - **Cites:** plan §3.2, §3.3, §7.3; ADR 0015, ADR 0032 (amended 2026-11-17).
 - `javac` results through the diagnostics coordinator (the model and driver of LSP-04 cover them;
   extend the driver if the coordinator's inputs change), generated-source roots added, errors on
@@ -9332,7 +9332,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** LSP capabilities; CLI.
 
 #### SEM-06: SCIP differential gates
-- **Depends on:** SEM-03, EVAL-08. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** SEM-03, EVAL-08. **Model:** deep. **Size:** M. **Review:** C. **Parallel with:** none.
 - **Cites:** plan §10.4; ver §7.1.
 - Wire `jfl-oracle` (with `scip-java` as the oracle) to the built `jfl` over the golden corpus in
   the gate and over the real-corpus cases (BENCH-05) in `bench.yml` (precision, coverage per
@@ -9345,7 +9345,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** none.
 
 #### SEM-08: SCIP baseline import (M6 folded in)
-- **Depends on:** SEM-06. **Model:** deep. **Size:** M. **Parallel with:** SEM-05.
+- **Depends on:** SEM-06. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** SEM-05.
 - **Cites:** plan §10.4, §10.6; ver §7.1; ADR 0009, ADR 0036.
 - If DEC-04 keeps it: import a SCIP index produced by `scip-java` outside the request path as a
   per-commit baseline the resolver falls back on, with its staleness against the view tracked per
@@ -9361,7 +9361,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** cache format (baseline); `--json` schema (additive).
 
 #### SEM-07: ⛳ M4 gate
-- **Depends on:** SEM-05, SEM-06, SEM-08, BENCH-05 (the owner, 2026-12-23). **Model:** standard. **Size:** M. **Parallel with:** none.
+- **Depends on:** SEM-05, SEM-06, SEM-08, BENCH-05 (the owner, 2026-12-23). **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** none.
 - **Cites:** plan §10.4; ver §7, §11.
 - `doc/eval/m4.md` with each gate item and its evidence (SEM-08's baseline included if DEC-04 kept
   it): precision, coverage per construct,
@@ -9379,7 +9379,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 
 #### REL-01: Outgoing calls: `outgoingCalls` and `jfl calls --outgoing`
 - **Depends on:** IDX-35 (incoming calls, split from this card on 2026-12-22, DEC-06), SEM-03 (what a call binds to
-  needs the resolver). **Model:** standard. **Size:** M. **Parallel with:** SEM-05, REL-03.
+  needs the resolver). **Model:** standard. **Size:** M. **Review:** A. **Parallel with:** SEM-05, REL-03.
 - **Cites:** plan §2.2, §2.4, §2.5; ADR 0042.
 - Outgoing calls from the call sites in a declaration's body, with virtual-dispatch targets listed and
   marked, in place of IDX-35's refusal. Transcripts and goldens.
@@ -9390,7 +9390,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** LSP capabilities; CLI.
 
 #### REL-02: Resource limits and watcher recovery
-- **Depends on:** SEM-07. **Model:** deep. **Size:** L. **Parallel with:** REL-03.
+- **Depends on:** SEM-07. **Model:** deep. **Size:** L. **Review:** A. **Parallel with:** REL-03.
 - **Cites:** plan §5.9, §12; fnd §4.4, §5.
 - Every limit of plan §5.9 as a named constant with its reason, measured values from benchmarks,
   counted refusals and backpressure shown in `jfl status`; watcher overflow and loss trigger a
@@ -9412,7 +9412,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** config (limits); `--json` schema (additive status fields).
 
 #### REL-03: Fuzz lane
-- **Depends on:** SEM-07. **Model:** standard. **Size:** M. **Parallel with:** REL-01, REL-02.
+- **Depends on:** SEM-07. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** REL-01, REL-02.
 - **Cites:** ver §8; fnd §7.1, §8.
 - `fuzz/` (own workspace, `jfl-fuzz`, the nightly and cargo-fuzz pinned by mise), targets of ver
   §8 and `jfl-adapter-classfile`'s `JarIndexer` (PROJ-11: a JAR's directory, an entry, a class file), seed corpora from the
@@ -9443,7 +9443,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** none (tooling).
 
 #### REL-04: Crash and restart soak
-- **Depends on:** REL-02. **Model:** deep. **Size:** M. **Parallel with:** REL-05.
+- **Depends on:** REL-02. **Model:** deep. **Size:** M. **Review:** C. **Parallel with:** REL-05.
 - **Cites:** plan §5.2, §7.2; ver §6, §12.
 - A soak harness (`just soak`, owner-run for long durations, a short budget in CI): 10
   worktrees, proxies issuing queries and edits, the daemon and javac workers killed at random
@@ -9458,7 +9458,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** none.
 
 #### REL-05: Full mutation lane and budget ratchet
-- **Depends on:** REL-02. **Model:** standard. **Size:** M. **Parallel with:** REL-04.
+- **Depends on:** REL-02. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** REL-04.
 - **Cites:** ver §9, §10; fnd §7.1; plan §1.7; ADR 0031.
 - `just mutation` (cargo-mutants over the scope of ver §9, sharded), `mutation.yml` (weekly), the
   first survivor triage in `doc/mutation-baseline.md`; the benchmarks have run since BENCH-02, so
@@ -9471,7 +9471,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** none (tooling).
 
 #### REL-06: ⛳ Release workflow and release preview
-- **Depends on:** REL-01, REL-03, REL-04, REL-05. **Model:** standard. **Size:** M. **Parallel with:** none.
+- **Depends on:** REL-01, REL-03, REL-04, REL-05. **Model:** standard. **Size:** M. **Review:** C. **Parallel with:** none.
 - **Cites:** plan §2.6, §10.5; fnd §7.1, §7.4; ADR 0030.
 - dist (pinned by mise) generates `release.yml` (tag `v*` or dispatch with dry run): archives for
   the three targets of ADR 0006, `SHA256SUMS`, a CycloneDX SBOM (dist's support confirmed, or
@@ -9500,7 +9500,7 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
 #### DEP-01: Switch cafebabe from the git pin to the first release with the 2026-11-13 hostile-input fix
 - **Depends on:** PROJ-03. **Trigger:** a `cafebabe` release newer than 0.9.x on crates.io whose
   source contains the commit PROJ-03 pinned (the 2026-11-13 hostile-input panic fix). **Model:**
-  light. **Size:** S. **Parallel with:** any.
+  light. **Size:** S. **Review:** A. **Parallel with:** any.
 - **Cites:** fnd §3.3 (N4), §7.4; ADR 0023 (amended 2026-11-17).
 - The owner's direction (2026-11-17): leave the git pin as soon as a release carries the fix.
   `cargo add cafebabe@<that release>` in `jfl-adapter-classfile`, replacing the git source;

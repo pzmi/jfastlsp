@@ -378,7 +378,7 @@ answer rests on what a class file, a JAR and a Gradle model say, so a changed on
 
 ## 9. Mutation testing
 
-**In the diff** (`just force-conditions <range>`, FND-06): whoever reviews a product commit asks which of the
+**In the diff** (`just force-conditions <range>`, FND-06): whoever reviews a commit of class A (sdlc §2) asks which of the
 conditions on its lines no test needs. The tool reads the syntax tree and makes each `true`, then `false`:
 the condition of an `if` and a `while`, a match guard, what a `.filter(…)` keeps, each operand of `&&` and `||`,
 the right side of `|=` and `&=`, and the whole body of a function that returns `bool`. It works in a checkout of

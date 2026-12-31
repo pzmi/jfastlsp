@@ -940,7 +940,7 @@ it, together with its `ci.yml` job entry.
 Two recipes are deliberately **outside** `check`:
 
 - `force-conditions` runs the tests once per forced condition, which grows with the suite, and its survivors
-  need a reader: some only save work. Whoever reviews a product commit runs it and reads the list (ver §9).
+  need a reader: some only save work. Whoever reviews a commit of class A (sdlc §2) runs it and reads the list (ver §9).
 - `bench-gate` compares with a history that is only comparable on one machine class. It runs only
   in `bench.yml` on a fixed runner class against the history recorded by that class, and a
   regression must reproduce once in a second run before it counts (ver §10). It judges the metrics

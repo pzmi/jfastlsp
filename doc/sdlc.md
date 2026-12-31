@@ -18,7 +18,7 @@ A task in [`tasks.md`](tasks.md) is ready to start when:
   (an agent's draft ADR, committed as `Proposed` under the `DEC-` subject, does not count:
   `grep -A2 '^## Status' doc/adr/NNNN-*.md`), and the task has no commit of its own;
 - its card states what is built, the sections to read (`Cites:`), the acceptance items and
-  which of them are `(owner)`;
+  which of them are `(owner)`, and its review class (§2, step 4);
 - the observable behaviour, the invariants, the crates it touches, the threat model (when
   untrusted input, processes or files change), the test levels, the model impact, the protocol
   impact and any compatibility effect are stated or follow from the cited sections; a large task
@@ -53,8 +53,15 @@ are the real procedure; this section summarises it.
    why, an `Impact:` line, then the trailer block (`Signed-off-by`, `Co-Authored-By`,
    `Claude-Session`, in that order, written by hand). Only its own files are staged. The agent
    does not push, tag or touch `main`.
-4. **Review.** The orchestrator runs a read-only `/review` over every task commit before landing
-   it; HIGH and MEDIUM findings go back to the task's agent. One review round per commit: LOWs go
+4. **Review.** Every task commit is read before it lands; who reads it is the `Review:` class of its card, or a higher one where
+   the diff asks for it:
+   - **A**, what may make an answer wrong or be attacked: a rule for `exact` or `complete`, or for what is stored and looked
+     up for them; untrusted input; the socket, the lock, processes; the Gradle model. A reviewer who neither wrote nor directed
+     the change runs a read-only `/review` and `just force-conditions` over the range.
+   - **B**, other product code: the orchestrator reads it.
+   - **C**, docs, tests and tools: the orchestrator reads it, and a moved pin as a change of the gate (§4).
+
+   HIGH and MEDIUM findings go back to the task's agent. One review round per commit: LOWs go
    onto the cards they belong to and never block; a focused re-verify of only the blocking
    findings, by the same reviewer, is allowed for a security-relevant crate, a parser or a formal
    model (standing rule 1).
