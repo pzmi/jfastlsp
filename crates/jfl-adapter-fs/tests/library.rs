@@ -90,7 +90,8 @@ fn should_keep_the_library_files_contract_when_the_filesystem_answers() {
     assert!(violations.is_empty(), "{violations:#?}");
 }
 
-/// Where the kernel or a sandbox refuses `openat2` each path is walked by hand.
+/// Where the kernel or a sandbox refuses `openat2` each path is walked by hand. A Mac has no such call.
+#[cfg(target_os = "linux")]
 #[test]
 fn should_keep_the_library_files_contract_when_openat2_is_refused() {
     // given
