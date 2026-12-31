@@ -30,8 +30,8 @@ Part 2 supersedes ADR 0037 in part when it is accepted: item 2 of its decision h
 
 ## Consequences
 
-- IDX-83 is the card for part 2, by the model first (`formal/views.qnt`: a write whose event is held back until the
-  close). It is not started before the figures of a Mac are known and the owner has decided.
+- IDX-83 is the card for part 2, by the model first (`formal/sweep.qnt`: a write whose event is held back until the
+  close). Its code is not started before the figures of a Mac are known and the owner has decided.
 - The stat sees a write through a hard link too, so the second limit of ADR 0041 no longer holds on macOS.
 - It costs each such answer a stat of every file of the view. On Linux nothing changes.
 - Not seen even then: a write through a writable `mmap` (ADR 0037).

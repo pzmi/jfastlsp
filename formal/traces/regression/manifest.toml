@@ -269,6 +269,43 @@ invariant = "allInvariants"
 max_steps = 10
 seed = "0x3"
 
+# The sweep model's scenarios (IDX-83, doc/formal-models.md). Its driver lands with IDX-83's code: until then they are read.
+[traces.sweep-open-file-found]
+model = "sweep"
+main = "sweep"
+init = "init"
+step = "openFileFound"
+invariant = "allInvariants"
+max_steps = 19
+seed = "0x3"
+
+[traces.sweep-written-behind-the-sweep]
+model = "sweep"
+main = "sweep"
+init = "init"
+step = "writtenBehindTheSweep"
+invariant = "allInvariants"
+max_steps = 9
+seed = "0x3"
+
+[traces.sweep-cut-short]
+model = "sweep"
+main = "sweep"
+init = "init"
+step = "cutShort"
+invariant = "allInvariants"
+max_steps = 7
+seed = "0x3"
+
+[traces.sweep-new-generation-meanwhile]
+model = "sweep"
+main = "sweep"
+init = "init"
+step = "newGenerationMeanwhile"
+invariant = "allInvariants"
+max_steps = 19
+seed = "0x3"
+
 # The looks model's scenarios (PROJ-02, doc/formal-models.md), replayed through crates/jfl-conformance/src/looks.rs.
 [traces.looks-then-a-write]
 model = "looks"

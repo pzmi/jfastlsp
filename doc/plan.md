@@ -1300,6 +1300,11 @@ look found of the build. **Stimuli:** a build file or a source written, its even
 replaced, a look's start, read and end, a request's start and pin. **Invariant:** `RestsOnWhatWas`. **Negative control:** a look that
 takes its mark when it ends. [`formal-models.md`](formal-models.md) says why it is apart.
 
+**`sweep.qnt`** (IDX-83) is another, for a system that tells of a write only when the file is closed, as macOS does. **Stimuli:** a file
+written with its event at once or held back, closed, the tick, the reading of a change, a request's cookies, its sweep of stats file by
+file, cut short or ended, and its pin. **Invariant:** `CompleteIsHonest`. **Control:** a pin without the sweep. Its driver comes with the
+code (ADR 0051).
+
 ### 7.2 `daemon.qnt`: daemon lifecycle
 
 - **Stimuli:** a state directory clean or with a stale socket from a crash; proxy connect
