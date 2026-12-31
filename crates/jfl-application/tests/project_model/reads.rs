@@ -322,8 +322,14 @@ mod tests {
     fn asked(world: &mut World) -> (SourceSets, bool) {
         let (models, _) = world.run(&["/r"]);
         let sets = SourceSets::of(&models[&uri("/r")]).unwrap();
-        let borne = sets.compiled_against(&path(TEST), &path(T), "p/T", |_| true, |_| None);
-        (sets, matches!(borne, Borne::Yes(_)))
+        let yes = says_yes(&sets, |_| true);
+        (sets, yes)
+    }
+
+    /// Whether `sets` say yes where the view of the answer `has` these files whole.
+    fn says_yes(sets: &SourceSets, has: impl Fn(&RelPath) -> bool) -> bool {
+        let borne = sets.compiled_against(&path(TEST), &path(T), "p/T", |_| true, has, |_| None);
+        matches!(borne, Borne::Yes(_))
     }
 
     /// A file that Git does not list says what `holds` says.
@@ -430,6 +436,26 @@ mod tests {
         let mut world = tested();
         world.write("/r", "app/src/test/java/p/K.kt", "class K");
         assert!(!asked(&mut world).1);
+    }
+
+    #[test]
+    fn should_say_nothing_of_a_test_s_class_when_the_view_of_the_answer_lacks_a_source_that_git_listed()
+     {
+        // given: another source of the test's, which Git lists when its directories are walked
+        let mut world = tested();
+        let other = "app/src/extra/p/Gen.java";
+        world.write("/r", other, "package p; class Gen {}");
+        let (sets, _) = asked(&mut world);
+
+        // when: views of later answers have all, lack one of these two, or lack main's, which is in no directory of the test's
+        let [all, without, without_the_test, without_main] = ["", other, TEST, T]
+            .map(|lacks| says_yes(&sets.for_an_answer(), |file| file.as_str() != lacks));
+
+        // then
+        assert_eq!(
+            (all, without, without_the_test, without_main),
+            (true, false, false, true)
+        );
     }
 
     #[test]
@@ -574,7 +600,7 @@ mod tests {
         let (models, _) = world.run(&["/r"]);
         let sets = SourceSets::of(&models[&uri("/r")]).unwrap();
         let main = path("p/T.java");
-        let borne = sets.compiled_against(&path(TEST), &main, "p/T", |_| true, |_| None);
+        let borne = sets.compiled_against(&path(TEST), &main, "p/T", |_| true, |_| true, |_| None);
         let held = block_on(sets.are_as_they_were(&world.source));
 
         // when: a file of the same path comes there

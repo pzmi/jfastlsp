@@ -987,7 +987,8 @@ it likely (§2.1). Each pair of source sets is asked by itself, and it is a yes 
 compiles the test and one the main file, each with a claim; what the main task makes is the first entry of the
 test's class path; in every source directory of the test's task the view has files, none of which may declare the type unseen; and no source
 there that Git does not list, generated ones with them, may declare a type of its simple name. A look walks those directories in the
-background, and the answer stats each directory and each such file again, whether or not the watch covers it. No processor may write a class for the test's task: it has none, or Lombok's or Error Prone's alone, known by the library
+background, and the answer stats each directory and each such file again, whether or not the watch covers it; of each file there that Git listed
+at the look, the view of the answer has to have a whole summary. No processor may write a class for the test's task: it has none, or Lombok's or Error Prone's alone, known by the library
 that the model names, in any version. **Accepted with it:** a JAR of further checks for Error Prone names neither a processor nor a plugin and counts as harmless,
 though its code runs in the compiler and could write files as any code of the build could; that is premise 3. No compile task of the build may have an open version, since a build can choose by it what the tests are given; `status` and
 hover then name the first such task and library, as they do what comes before main's classes. The name must mean nothing else where the premises fail, for then a wrong answer would not even

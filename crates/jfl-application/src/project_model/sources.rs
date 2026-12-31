@@ -9,6 +9,9 @@
 //! ([`UnlistedSources::are_as_they_were`]), watched or not: a file that comes or goes changes the stat of its directory, and one that is
 //! written its own, by its change time and inode where size and modification time are kept.
 //!
+//! **A file that Git lists is the view's to know**, and the view of an answer is not that of the look: it is asked at the answer, of each
+//! such file, whether it has it and a whole summary of it. So it needs no list of the ways by which a file leaves what Git lists.
+//!
 //! **Nothing is known** of a source directory with a link in it, a repository of its own, a name that is no text, a source of another JVM
 //! language, which Git may list, a file that cannot be read, or more than is read here ([`MAX_UNLISTED`], [`MAX_BYTES`]); nor of one with a file or directory
 //! whose times are so new, for the steps of the file system's clock, that a later change may leave them the same (Git's racy rule).
@@ -63,6 +66,8 @@ enum Stood {
 struct Walked {
     dirs: Box<[(Box<str>, Stood)]>,
     files: Box<[Unlisted]>,
+    /// Those that Git listed at the look, which nobody read here: the view that is asked has to have each ([`UnlistedSources::lack`]).
+    listed: Box<[RelPath]>,
 }
 
 /// The source directories of a build in one worktree, from the build's root; `None` for one of which nothing is known.
@@ -109,15 +114,26 @@ impl UnlistedSources {
         let walked = || Walked {
             dirs: Box::default(),
             files: Box::default(),
+            listed: Box::default(),
         };
         Self(dirs.into_iter().map(|dir| (dir, Some(walked()))).collect())
     }
 
-    /// Whether every source directory in `dirs` is known, and no file there that Git does not list may declare a type `name`.
-    pub(super) fn lack(&self, dirs: &BTreeSet<&str>, name: &str) -> bool {
+    /// Whether every source directory in `dirs` is known, and no file there that Git does not list may declare a type `name`; and
+    /// `has` says of each other file there that the view of the answer has all that it declares. That Git listed it at the look is
+    /// not enough: the view may have dropped it since (an exclude, `git rm --cached`), or never read it whole.
+    pub(super) fn lack(
+        &self,
+        dirs: &BTreeSet<&str>,
+        name: &str,
+        mut has: impl FnMut(&str, &[RelPath]) -> bool,
+    ) -> bool {
         dirs.iter().all(|dir| {
             let walked = self.0.get(*dir).and_then(Option::as_ref);
-            walked.is_some_and(|walked| !walked.files.iter().any(|file| file.types.contains(name)))
+            walked.is_some_and(|walked| {
+                !walked.files.iter().any(|file| file.types.contains(name))
+                    && has(dir, &walked.listed)
+            })
         })
     }
 
@@ -199,7 +215,11 @@ impl UnlistedSources {
                         .saturating_add(types.sum())
                 })
                 .sum();
-            dirs.saturating_add(files)
+            let listed = walked.listed.iter();
+            let listed: usize = listed
+                .map(|path| size_of::<RelPath>().saturating_add(path.as_str().len()))
+                .sum();
+            dirs.saturating_add(files).saturating_add(listed)
         };
         self.0.values().flatten().map(of).sum()
     }
@@ -239,6 +259,7 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Walker<'_, S, C, P> {
                     Some(Walked {
                         dirs: Box::new([(dir.into(), Stood::Absent)]),
                         files: Box::default(),
+                        listed: Box::default(),
                     })
                 }
                 Some(below) if below.dirs.iter().all(|(_, stat)| settled(stat)) => {
@@ -267,7 +288,7 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Walker<'_, S, C, P> {
         if !paths.iter().all(java) {
             return Ok(None);
         }
-        paths.retain(|path| !lists(path));
+        let listed = paths.extract_if(.., |path| lists(path)).collect();
         if paths.len() > MAX_UNLISTED {
             return Ok(None);
         }
@@ -324,6 +345,7 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Walker<'_, S, C, P> {
                 .map(|(dir, stat)| (dir, Stood::There(stat)))
                 .collect(),
             files: files.into(),
+            listed,
         }))
     }
 }

@@ -1446,7 +1446,8 @@ impl Snapshot {
         };
         let libraries = self.libraries();
         let read = |jar: &FileUri| libraries.jar(jar);
-        sets.compiled_against(&test.path, &main.path, &class, sees, read)
+        let has = |path: &RelPath| self.file_at(path).is_some_and(|at| !self.is_misread(at));
+        sets.compiled_against(&test.path, &main.path, &class, sees, has, read)
     }
 
     /// The files with a member in no type, which are no error ([`Snapshot::is_misread`]), in order.

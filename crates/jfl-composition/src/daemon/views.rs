@@ -1987,12 +1987,63 @@ mod tests {
             written(other, None);
             until_proved(&mut views).unwrap();
         }
+        let below = |path: &str| root.join("m/src/test/java").join(path);
+        // One that Git lists, so that the look leaves it to the view, and that Git then lists no more though nothing beside it changed:
+        // the view drops it, and no look is waited for.
+        let git = |args: &[&str]| jfl_testkit::fixtures::git::git(&root, args).unwrap();
+        let ignores = below(".gitignore");
+        git(&["checkout", "-q", "-b", "ignoring"]);
+        std::fs::write(&ignores, "Gen.java\n").unwrap();
+        git(&["add", "m/src/test/java/.gitignore"]);
+        git(&["commit", "-q", "-m", "ignore"]);
+        git(&["checkout", "-q", "main"]);
+        until_proved(&mut views).unwrap();
+        let exclude = root.join(".git/info/exclude");
+        std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+        let by_an_exclude = || std::fs::write(&exclude, "Gen.java\n").unwrap();
+        let hidden = "m/src/test/java/p/Hidden.java";
+        let by_the_index = || _ = git(&["rm", "-q", "--cached", hidden]);
+        let by_a_branch = || _ = git(&["checkout", "-q", "ignoring"]);
+        let cases: [(&str, &dyn Fn(), &str); 3] = [
+            ("p/Gen.java", &by_an_exclude, "excluded"),
+            ("p/Hidden.java", &by_the_index, "taken from the index"),
+            ("p/Gen.java", &by_a_branch, "ignored by another branch"),
+        ];
+        for (file, leaves, what) in cases {
+            let file = below(file);
+            std::fs::write(&file, "package p; class T {}").unwrap();
+            if file.ends_with("Hidden.java") {
+                git(&["add", "-f", hidden]);
+            }
+            assert_eq!(look_again(&mut views).0, Some(0), "{what}, listed");
+            // The rest after a look is kept, for what one says stands so long.
+            let (left, mut said) = (std::time::Instant::now(), known(&mut views));
+            leaves();
+            jfl_testkit::poll::wait_until(LET_GO, "what comes after it", || {
+                let is_over = left.elapsed() > step * 4;
+                while let Some(step) = views.background() {
+                    runtime.block_on(step);
+                }
+                runtime.block_on(tokio::task::yield_now());
+                let now = known(&mut views);
+                if said.0 != Some(1) {
+                    said = now;
+                }
+                is_over || said.0 == Some(1)
+            })
+            .unwrap();
+            in_its_place.push((said, what));
+            in_its_place.push((look_again(&mut views), what));
+            std::fs::remove_file(&file).unwrap();
+            std::fs::write(&exclude, "").unwrap();
+            git(&["checkout", "-q", "main"]);
+            until_proved(&mut views).unwrap();
+        }
         // What leads elsewhere: a linked directory and a linked file, each to a class outside, and a repository inside.
         let elsewhere = scratch.path().join("elsewhere");
         std::fs::create_dir(&elsewhere).unwrap();
         let two = "package p; class Z {} class T {}";
         std::fs::write(elsewhere.join("Z.java"), two).unwrap();
-        let below = |path: &str| root.join("m/src/test/java").join(path);
         for (link, to, what) in [
             ("linked", elsewhere.clone(), "a linked directory"),
             ("p/Z.java", elsewhere.join("Z.java"), "a linked file"),

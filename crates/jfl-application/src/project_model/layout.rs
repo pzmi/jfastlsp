@@ -51,6 +51,9 @@ pub enum Borne {
 /// By the build's directory from the view's root; `None` where nothing rests on its model.
 type Builds = BTreeMap<Box<str>, Option<(Arc<CompileTasks>, Unwatched)>>;
 
+/// By a build's directory and a source directory of it.
+type Held = BTreeMap<(Box<str>, Box<str>), bool>;
+
 /// The source sets of a view, by the current models of its builds, for one answer ([`Self::for_an_answer`]).
 #[derive(Debug, Clone)]
 pub struct SourceSets {
@@ -59,6 +62,8 @@ pub struct SourceSets {
     said: Arc<AtomicBool>,
     /// What their yes holds for.
     rests: Arc<Mutex<Rests>>,
+    /// Whether the view of the answer has each file there that Git listed at the look.
+    held: Arc<Mutex<Held>>,
 }
 
 /// What a yes holds for.
@@ -116,6 +121,7 @@ impl SourceSets {
             builds: Arc::new(builds),
             said: Arc::default(),
             rests: Arc::default(),
+            held: Arc::default(),
         })
     }
 
@@ -126,11 +132,13 @@ impl SourceSets {
             builds: Arc::clone(&self.builds),
             said: Arc::default(),
             rests: Arc::default(),
+            held: Arc::default(),
         }
     }
 
     /// Whether `test` is compiled against `main`, both given from the view's root, for the class `name` of `main` (`a/b/C`). `sees`
-    /// says of a source directory, given from there too, that no type of that name is in it unseen, and `read` which file was read of a JAR, if it was.
+    /// says of a source directory, given from there too, that no type of that name is in it unseen, `has` of a source file there that the
+    /// view has all that it declares, and `read` which file was read of a JAR, if it was.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/source_sets.rs`.
     #[must_use]
@@ -140,9 +148,10 @@ impl SourceSets {
         main: &RelPath,
         name: &str,
         sees: impl FnMut(&str) -> bool,
+        has: impl Fn(&RelPath) -> bool,
         read: impl Fn(&FileUri) -> Option<FileStat>,
     ) -> Borne {
-        let borne = self.borne(test, main, name, sees, read);
+        let borne = self.borne(test, main, name, sees, has, read);
         let borne = borne.unwrap_or(Borne::Unknown);
         if borne != Borne::Unknown {
             self.said.store(true, Ordering::Relaxed);
@@ -308,6 +317,7 @@ impl SourceSets {
         main: &RelPath,
         name: &str,
         mut sees: impl FnMut(&str) -> bool,
+        has: impl Fn(&RelPath) -> bool,
         read: impl Fn(&FileUri) -> Option<FileStat>,
     ) -> Option<Borne> {
         let known = |dir: &str| self.builds.get_key_value(dir).map(|(root, _)| &**root);
@@ -343,7 +353,21 @@ impl SourceSets {
             }
             let dirs = directories_of(of_test)?;
             let simple = name.rsplit('/').next()?;
-            if !unwatched.sources().lack(&dirs, simple) {
+            let from_the_view = |file: &RelPath| match build {
+                "" => has(file),
+                dir => {
+                    RelPath::new(&format!("{dir}/{}", file.as_str())).is_ok_and(|file| has(&file))
+                }
+            };
+            // Asked once an answer: which files a view has is the same for every name.
+            let has = |dir: &str, listed: &[RelPath]| {
+                let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+                let key = (Box::from(build), Box::from(dir));
+                *held
+                    .entry(key)
+                    .or_insert_with(|| listed.iter().all(from_the_view))
+            };
+            if !unwatched.sources().lack(&dirs, simple, has) {
                 return None;
             }
             let (mut jars, mut directories) = (Vec::new(), Vec::new());
