@@ -9418,9 +9418,25 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   §8 and `jfl-adapter-classfile`'s `JarIndexer` (PROJ-11: a JAR's directory, an entry, a class file), seed corpora from the
   fixtures and the bench corpus, `just fuzz`, `fuzz.yml` (nightly),
   `ARCH-fuzz-crate` rows.
+- **Step 1, before the nightly and cargo-fuzz** (2026-12-31, ver §8): property tests that know the right answer, class files first, since `exact`
+  answers are to rest on them. cargo-fuzz waits for what they find.
+  - **Class files:** of 100,000 changed ones the JDK still loads 18,334, and the reader says of each the supertypes, methods and fields that the JDK
+    says (`just class-files fuzz 1 100000`). No difference found.
+  - **Archives:** of 20,000 changed ones `javac`'s reader and jfl both open 11,519 and find the same types and bytes in them, as the JVM's reader does. jfl
+    refuses 536 that `javac` opens, which leaves an answer without the JAR, and opens 460 that both readers of the JDK refuse, which
+    no build could have compiled against (`just class-files fuzz-jars 1 20000`).
+  - **Gradle models:** of 100,000 recorded models with one to three values changed, exchanged, doubled, added or taken away, about 16,000 are taken, and each is
+    written again as it was; the others are refused. A test was missing for a digest without a size, a link beside a digest, and a time before 1970: the
+    reader had all three right.
+  - **Limits:** member types are compared only in the 133 class files as `javac` wrote them, for the JVM takes a nested class's place
+    from that class's own file, which is not the one that was changed. A field that is called `<init>` is left out: the JVM
+    takes one, no source can name it. The gate has no JDK: `jdk-names.yml` asks it every week, with other changes each time.
+  - **Next, when sources are fuzzed:** names with `$`, `€`, `‿` and combining marks are among the seeds.
 - **Reuse considered:** cargo-fuzz with `arbitrary`; afl.rs weighed; Kani, loom or shuttle only
   where a component shows the need.
 - **Accept:**
+  - [x] step 1: the reader says of 133 class files what the JDK says, and of changed class files and archives too; a changed Gradle model is refused or read as it is
+    (`crates/jfl-adapter-classfile/tests/compiled.rs`, `crates/jfl-adapter-gradle/tests/model/hostile.rs`)
   - [ ] each target runs for its budget locally without a crash; a planted panic is found and reproduced with `--reproduce`
   - [ ] `fuzz.yml` green on dispatch
 - **Impact:** none (tooling).

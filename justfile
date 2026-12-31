@@ -646,6 +646,58 @@ javac-bindings mode="check": _preflight
       java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/$project.tsv" "$out/$project"
     done
 
+# The property tests of one crate, over many more cases than the gate's 256, each run with seeds of its own
+# (REL-03, ver §8). A case that fails is written to the crate's `proptest-regressions/`, which is committed with
+# the fix, and every later run begins with it. `just fuzz-properties jfl-adapter-gradle`, `just fuzz-properties
+# jfl-protocol 200000`.
+fuzz-properties crate cases="20000": _preflight
+    PROPTEST_CASES={{quote(cases)}} {{cargo}} test --locked -p {{quote(crate)}} --tests
+
+# What the reader of class files says, against the JDK (REL-03, ver §8): the golden Java corpus and
+# tests/fixtures/classes/Shapes.java of jfl-adapter-classfile, compiled with the pinned JDK, and what its
+# reflection says of each class (tools/javac-bindings/ClassMembers.java). `check` compares the two; `fuzz` changes
+# `seeds` class files from `from` and asks the JDK of each that it still loads; `fuzz-jars` does so with small
+# archives, and asks what javac's and the JVM's readers find in each. Not a stage of `check`, whose jobs have no
+# JDK: .github/workflows/jdk-names.yml runs all three every week. `just class-files`, `just class-files fuzz 100000 50000`.
+class-files mode="check" from="1" seeds="20000": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(mode)}} in check|fuzz|fuzz-jars) ;; *) echo "class-files: mode must be check, fuzz or fuzz-jars" >&2; exit 2;; esac
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    # Where the tests of the run look: cargo's own directory for what tests write.
+    asked="$(realpath -m "${CARGO_TARGET_DIR:-target}")/tmp/class-files"
+    rm -rf "$asked"
+    mkdir -p "$asked"
+    jdk="$(mise where java)/bin"
+    printf '%s %s\n' {{quote(from)}} {{quote(seeds)}} > "$asked/seeds"
+    "$jdk/javac" -d "$work/tool" tools/javac-bindings/ClassMembers.java tools/javac-bindings/JarClasses.java
+    # Two files of the corpus need Java 25 (fixtures/java/README.md).
+    find fixtures/java/projects/shop fixtures/java/syntax fixtures/java/grammar \
+      crates/jfl-adapter-classfile/tests/fixtures/classes -name '*.java' \
+      ! -name ImportModule.java ! -name FlexibleConstructorBodies.java | LC_ALL=C sort > "$work/sources"
+    "$jdk/javac" -g -parameters -encoding UTF-8 -proc:none -nowarn -d "$work/classes" "@$work/sources"
+    (cd "$work/classes" && find . -name '*.class' | sed 's|^\./||' | LC_ALL=C sort > "$work/entries"
+      "$jdk/jar" --create --no-compress --no-manifest --date=2026-01-01T00:00:00Z --file "$asked/classes.jar" "@$work/entries")
+    # Exactly one test has run: a name that no test has would pass with none.
+    run() {
+      {{cargo}} test --locked -p jfl-adapter-classfile --features long-fuzz --test compiled -- --nocapture --exact "fuzz::$1" | tee "$work/run"
+      grep -q '^test result: ok\. 1 passed' "$work/run"
+    }
+    case {{quote(mode)}} in
+      check)
+        "$jdk/java" -cp "$work/tool" ClassMembers "$asked/classes.jar" "$asked/said.tsv"
+        run should_say_what_the_jdk_says_when_javac_wrote_the_class_file ;;
+      fuzz)
+        run should_write_the_changed_class_files_when_a_recipe_names_the_seeds
+        "$jdk/java" -Xmx1g -cp "$work/tool" ClassMembers "$asked/classes.jar" "$asked/cases" "$asked/said.tsv"
+        run should_say_what_the_jdk_says_when_it_loads_a_changed_class_file ;;
+      fuzz-jars)
+        run should_write_the_changed_archives_when_a_recipe_names_the_seeds
+        "$jdk/java" -Xmx1g -cp "$work/tool" JarClasses "$asked/cases" "$asked/said.tsv"
+        run should_find_the_classes_that_the_jdk_finds_when_an_archive_is_changed ;;
+    esac
+
 # The table of the JDK's names, crates/jfl-lang-java/jdk/names.tsv (PROJ-04, plan §5.8), against a JDK: the tool's hand
 # cases, then all that the JDK knows of the releases. `pinned`, mise's JDK 21, can say so of 8 to 21; `table`, the JDK 27
 # that scripts/jdk-names-fetch.sh pins, compares the whole table byte for byte, and `just jdk-names write table` makes it.

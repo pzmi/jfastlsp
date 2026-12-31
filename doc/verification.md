@@ -363,6 +363,17 @@ and on mutated corpus files, class-file parsing, JAR (zip) reading, Gradle model
 bounded time per input. Crashes become regression inputs under the target's corpus and a unit
 test.
 
+**Before the fuzz targets, property tests that know the right answer** (REL-03, step 1). A crash is the lesser harm: an
+answer rests on what a class file, a JAR and a Gradle model say, so a changed one must be refused or read as it is.
+
+- **Class files and JARs, against the JDK** (`crates/jfl-adapter-classfile/tests/compiled.rs`). `just class-files`
+  compiles 133 classes with the pinned `javac` and asks the JDK's reflection what each is; `fuzz` changes them and asks the JDK of
+  each that it still loads; `fuzz-jars` does so with small archives, asking what javac's and the JVM's readers find. `jdk-names.yml`
+  runs all three every week, with other changes each time; `check` has no JDK. The gate changes class files that the test wrote itself and
+  asks that no name is said that the file does not have. No class file and no JAR is committed: `secrets` refuses an archive.
+- **The Gradle model** (`crates/jfl-adapter-gradle/tests/model/hostile.rs`): with values changed, it is refused, or written again as it was.
+- `just fuzz-properties <crate>` runs a crate's property tests over many more cases.
+
 ---
 
 ## 9. Mutation testing
