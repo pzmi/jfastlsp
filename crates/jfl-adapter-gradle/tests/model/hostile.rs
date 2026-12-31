@@ -290,6 +290,21 @@ mod tests {
     }
 
     #[test]
+    fn should_lose_nothing_when_a_jar_has_the_earliest_or_the_latest_time() {
+        for nanos in [i64::MIN, i64::MAX] {
+            // given
+            let mut model: Value = serde_json::from_slice(&GOLDEN).unwrap();
+            model["files"][0] = json!({"path": "a", "size": 1, "mtime": nanos});
+
+            // when
+            let (read, inputs) = parse(model.to_string().as_bytes()).unwrap();
+
+            // then
+            assert_eq!(said(&written(&read, &inputs)), said(&model));
+        }
+    }
+
+    #[test]
     fn should_refuse_a_model_when_its_user_files_are_not_gradle_s_own() {
         // given: each is digested at every look
         let home = with("/made", json!(0)).unwrap().home.path().to_owned();
