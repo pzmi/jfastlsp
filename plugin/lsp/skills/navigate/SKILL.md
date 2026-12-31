@@ -18,7 +18,7 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
   It may say instead that a version may change, and name the library: then the build cannot confirm these uses, and nothing is broken.
 - **`target known by the current model of the build`** beside `exact`: the build said which classes the tests are compiled against. It
   is right if the build still behaves as in that run (same environment, same files outside the project), if no class of the same name
-  is out of `jfl`'s sight (one that is not generated yet, say), and if the build does not change the tests' class path while it runs.
+  is out of `jfl`'s sight (one that is not generated yet, say, or one in a source file that Git ignores, outside the tests' own directories), and if the build does not change the tests' class path while it runs.
 - **References** lists the proven hits first, every one however many (over a thousand is no mistake), then every one that
   only the build has to confirm, then by default at most the 50 nearest unproven candidates (matched by name; the list does not mark
   where they start).

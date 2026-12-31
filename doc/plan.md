@@ -977,7 +977,9 @@ the owner, 2026-12-30, for `exact` and never for `complete`). Where one does not
    and the same files that it finds by a name put together while it runs. A file whose name stands in the build's code is compared, in a source root and
    where Git ignores it too, and a path that is written out there also when nothing was there before.
 2. **No class of the same name is where `jfl` cannot look:** code that is not generated yet is one such place. A file that is on disk in a
-   directory which the model names is not: such a one is read, or the answer is likely.
+   source directory of the test's own task is not: such a one is read, or the answer is likely. **Not looked for yet** (PROJ-02): a source that Git
+   does not list in a directory of another source set or module on the test's class path, in Java where the file has not the class's name, in Groovy or Kotlin
+   whatever its name. Its class counts once it is compiled; until then the answer is `exact` with it there. `javac` takes main's class all the same, whose output comes first.
 3. **The build does not change what the tests are compiled against while it runs.**
 
 **What it proves first** (PROJ-02): that a module's tests are compiled against its main sources, where the standard layout only makes
