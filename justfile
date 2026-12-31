@@ -61,6 +61,8 @@ clippy:
 clippy-lists:
     bash scripts/clippy-lists.sh
 
+# Builds the pure crates for a target without std, then checks every crate for a Mac with clippy. The second
+# **checks and does not build**: scripts/mac-cc.sh stands in for the C compiler, and no test runs.
 nostd:
     bash {{xtask}} check-only nostd
 

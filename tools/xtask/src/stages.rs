@@ -13,8 +13,7 @@ use crate::process::{Call, Context};
 pub(crate) const CLIPPY: &str = "bash scripts/clippy-lists.sh --check, then cargo clippy --workspace --all-targets --locked -- -D warnings (failing on a `does not refer to a` warning)";
 
 /// What the `nostd` stage stands for.
-pub(crate) const NOSTD: &str =
-    "cargo build --locked -p <each pure crate of architecture.toml> --target x86_64-unknown-none";
+pub(crate) const NOSTD: &str = "cargo build --locked -p <each pure crate of architecture.toml> --target x86_64-unknown-none, then, unless on a Mac, cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings with scripts/mac-cc.sh for a C compiler";
 
 /// What the `script-tests` stage stands for.
 pub(crate) const SCRIPT_TESTS: &str = "bash scripts/test-*.sh, each in name order";
@@ -76,6 +75,9 @@ fn pure_crates(policy: &str) -> Vec<String> {
 /// Builds every pure crate of the working directory's `architecture.toml` for a target with no
 /// std (fnd §2.3, ARCH-domain-purity). Pinned by tools/xtask/tests/stages.rs
 /// (`should_fail_the_nostd_stage_when_a_pure_crate_depends_on_a_std_crate`).
+///
+/// Then every crate for the other system that no job builds for ([`clippy_for_a_mac`]). It is here and not in `clippy`, which `quick`
+/// runs after every edit: there it would double the time.
 pub(crate) fn nostd(context: &Context) -> i32 {
     let policy = match std::fs::read_to_string("architecture.toml") {
         Ok(text) => text,
@@ -98,7 +100,45 @@ pub(crate) fn nostd(context: &Context) -> i32 {
     args.push("x86_64-unknown-none".to_owned());
     let mut build = cargo(&[]);
     build.args = args;
-    build.run(context)
+    let code = build.run(context);
+    if code != 0 {
+        return code;
+    }
+    clippy_for_a_mac(context)
+}
+
+/// The target of a Mac, whose code no other stage reads anywhere else than on one.
+#[cfg(not(target_os = "macos"))]
+const MAC: &str = "aarch64-apple-darwin";
+
+/// Clippy over every target of every crate for a Mac: a test that sets a field which only Linux has compiles everywhere but there. No
+/// crate is left out: those with C sources get `scripts/mac-cc.sh` for a compiler, and a check links nothing. That is no
+/// build, and runs no test. Pinned by tools/xtask/tests/stages.rs
+/// (`should_fail_the_nostd_stage_when_a_test_compiles_on_linux_alone`).
+#[cfg(not(target_os = "macos"))]
+fn clippy_for_a_mac(context: &Context) -> i32 {
+    let compiler = context.root.join("scripts/mac-cc.sh");
+    let compiler = compiler.to_string_lossy();
+    cargo(&[
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--locked",
+        "--target",
+        MAC,
+        "--",
+        "-D",
+        "warnings",
+    ])
+    .env("CC_aarch64_apple_darwin", &compiler)
+    .env("AR_aarch64_apple_darwin", &compiler)
+    .run(context)
+}
+
+/// On a Mac the `clippy` stage reads that code.
+#[cfg(target_os = "macos")]
+fn clippy_for_a_mac(_: &Context) -> i32 {
+    0
 }
 
 /// The `scripts/test-*.sh` of the working directory, in byte order of their names.

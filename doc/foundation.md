@@ -97,6 +97,14 @@ the `nostd` stage also builds every pure crate for a target that has no `std` at
 in `rust-toolchain.toml`'s `targets`; FND-01), which fails on any std-only crate in the closure,
 `line-index` included if it ever needs std (ADR 0020). Both halves are `ARCH-domain-purity`; the
 negative fixture `tools/jfl-architecture/fixtures/pure-uses-std/` proves the first (FND-07).
+**The same stage then checks every crate, tests and benches included, for a Mac**
+(`cargo clippy --workspace --all-targets --target aarch64-apple-darwin`; 2026-12-31): no job runs on
+a Mac, and a test that set a field only Linux has kept the workspace's tests from compiling there.
+No crate is left out: a check links nothing, so for the C sources of four crates `scripts/mac-cc.sh`
+stands in for a compiler and makes empty objects. It checks and does not build, and no test runs.
+Negative fixture: `tools/jfl-architecture/fixtures/linux-only-field/`. In the sandbox it takes 29 s
+from nothing and 6 s after an edit of a crate that the others use, and 1.9 GB of the target directory.
+
 Collections are `BTreeMap`/`BTreeSet` or a
 fixed-seed hasher. What `core` still offers is denied by each pure crate's `clippy.toml`
 (`disallowed-types` for atomics and `core::cell` statics; `ARCH-pure-clippy-config`), and

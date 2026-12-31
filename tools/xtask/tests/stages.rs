@@ -84,6 +84,36 @@ fn should_fail_the_nostd_stage_when_a_pure_crate_depends_on_a_std_crate() -> Tes
     Ok(())
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn should_fail_the_nostd_stage_when_a_test_compiles_on_linux_alone() -> TestResult {
+    // given
+    let workspace = fixture("linux-only-field");
+    let target = fresh_target("linux-only-field")?;
+
+    // when: for this system alone, and by the stage
+    let here = Command::new("cargo")
+        .args([
+            "clippy",
+            "--locked",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ])
+        .current_dir(&workspace)
+        .env("CARGO_TARGET_DIR", &target)
+        .output()?;
+    let output = stage("nostd", &workspace, &target)?;
+
+    // then
+    assert!(here.status.success(), "{}", printed(&here));
+    let text = printed(&output);
+    assert!(!output.status.success(), "nostd passed:\n{text}");
+    assert!(text.contains("has no field named `on_linux`"), "{text}");
+    Ok(())
+}
+
 #[test]
 fn should_build_on_the_host_when_a_pure_crate_depends_on_a_std_crate() -> TestResult {
     // given

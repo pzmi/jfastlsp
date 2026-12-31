@@ -29,7 +29,7 @@ const FROZEN: &str = r#"[
   {"id": "fmt-check", "command": "cargo fmt --all --check", "quick": true, "check": true},
   {"id": "architecture", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test architecture --test rules --test ci_lockstep --test gate_config --test workflow_yaml", "quick": true, "check": true},
   {"id": "clippy", "command": "bash scripts/clippy-lists.sh --check, then cargo clippy --workspace --all-targets --locked -- -D warnings (failing on a `does not refer to a` warning)", "quick": true, "check": true},
-  {"id": "nostd", "command": "cargo build --locked -p <each pure crate of architecture.toml> --target x86_64-unknown-none", "quick": false, "check": true},
+  {"id": "nostd", "command": "cargo build --locked -p <each pure crate of architecture.toml> --target x86_64-unknown-none, then, unless on a Mac, cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings with scripts/mac-cc.sh for a C compiler", "quick": false, "check": true},
   {"id": "docs", "command": "bash scripts/adr-index.sh check doc/adr", "quick": false, "check": true},
   {"id": "unit-tests", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --lib --bins", "quick": true, "check": true},
   {"id": "integration-tests", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test * -E not (binary_id(jfl-architecture::architecture) | binary_id(jfl-architecture::rules) | binary_id(jfl-architecture::ci_lockstep) | binary_id(jfl-architecture::gate_config) | binary_id(jfl-architecture::workflow_yaml) | binary_id(jfl-cli::lsp_transcripts) | binary_id(jfl-cli::lsp_daemon))", "quick": false, "check": true},

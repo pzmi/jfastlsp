@@ -84,7 +84,7 @@ pub const MISE_LOCK: &str = "mise.lock";
 /// this checker's own sources are code under its meta-test (`tests/rules.rs`, one negative case
 /// per rule) and review; `.gitleaks.toml` is compared byte for byte with what the pinned
 /// `scripts/gitleaks-config.sh` generates.
-pub const GATE_FILES: [&str; 17] = [
+pub const GATE_FILES: [&str; 18] = [
     ".claude/hooks/session-start.sh",
     ".claude/hooks/stop-gate.sh",
     ".github/zizmor.yml",
@@ -98,6 +98,7 @@ pub const GATE_FILES: [&str; 17] = [
     "scripts/gitleaks-config.sh",
     "scripts/gradle-fetch.sh",
     "scripts/land.sh",
+    "scripts/mac-cc.sh",
     "scripts/secrets-check.sh",
     "scripts/workflows-check.sh",
     "scripts/xtask.sh",

@@ -15,6 +15,7 @@ negative case of the architecture test is table-driven over synthetic `cargo met
 | `wrapper-wrong-parent` | `wrappers` on workspace path crates (fnd §2.5) | `cargo deny check bans` with `deny.toml`; `deny-control.toml` passes |
 | `authority-gaps` | spawn, sleep, clock and env paths beyond the obvious ones (fnd §2.4) | clippy with the root `clippy.toml` |
 | `typo-in-list` | a list entry naming no path (only Tokio and crossbeam carry `allow-invalid`) | the `clippy` stage |
+| `linux-only-field` | the code for a Mac is checked (fnd §2.3): a test sets a field that only Linux has | the `nostd` stage; clippy for Linux passes |
 | `flaky-test` | `retries = 0` (ver §2 rule 4), against the fixture's own `retries = 3` | the `unit-tests` stage; plain nextest passes it as flaky |
 | `build-script-in-workspace` | the build-script allowlist, workspace crates included | `cargo deny check bans` with the repository's `deny.toml` |
 | `domain-depends-on-application` | `ARCH-forbidden-edge` | the architecture test's graph checks (`tests/fixture_workspaces.rs`) |

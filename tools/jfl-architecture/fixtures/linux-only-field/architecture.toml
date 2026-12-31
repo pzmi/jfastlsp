@@ -1,0 +1,3 @@
+# What the `nostd` stage reads of the policy.
+[roles]
+pure = ["linux-only-field"]
