@@ -67,8 +67,10 @@ fn present(mut value: Value) -> Value {
 }
 
 fn nanos(time: MTime) -> i64 {
-    let secs = time.secs.checked_mul(1_000_000_000).unwrap();
-    secs.checked_add(i64::from(time.nanos)).unwrap()
+    // The second of the earliest times starts before any `i64` of nanoseconds.
+    let whole = i128::from(time.secs).checked_mul(1_000_000_000).unwrap();
+    let nanos = whole.checked_add(i128::from(time.nanos)).unwrap();
+    i64::try_from(nanos).unwrap()
 }
 
 fn entry(entry: &PathEntry) -> Value {
